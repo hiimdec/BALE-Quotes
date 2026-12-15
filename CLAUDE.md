@@ -94,6 +94,42 @@ Conventions:
   keystroke. The phone header's auto-hide is a class toggled on the DOM, not React state,
   for the same reason.
 
+## Storage keys added since the first release
+
+All `alq:`, all new keys rather than changes to old ones:
+
+- `alq:showKitValue` — `"1"` / `"0"`, the Settings switch for the kit value on the PDF.
+- `alq:lastBackupAt` — ISO time of the last successful backup export. Drives "Last backup:"
+  in Settings (amber when never, or more than 30 days ago).
+- `alq:lastError` — `{ message, time, version }` of the most recent runtime error or
+  unhandled promise rejection. Written by the failsafe script at the top of `<body>` (which
+  also still catches startup failures), shown in Settings with Copy and Clear.
+
+## Backup and restore
+
+Settings → Backup exports every `alq:` key as raw strings (never re-serialised):
+
+```json
+{ "app": "alq", "backupVersion": 1, "exportedAt": "<ISO>", "quoteVersion": 3,
+  "data": { "alq:savedIndex": "<raw string>", "alq:saved:<id>": "<raw string>", … } }
+```
+
+File name `Quotes backup YYYY-MM-DD.json`; shared with the share sheet on the phone (built
+inside the tap, like the PDF), downloaded elsewhere. `parseBackup()` validates (JSON,
+`app`, `backupVersion`, every key `alq:` and a string) and nothing unvalidated is written.
+`planRestore(local, backup)` is pure and decides what gets written — **merge, never wipe**:
+
+- Saved quotes: only ids not already in this device's `alq:savedIndex`; index entries
+  merged by id, newest first; each quote is written before the index.
+- `alq:quoteCounter:<year>`: the higher value per year.
+- `alq:catalogOverrides`, `alq:brandName`, `alq:quoteNumberPrefix`, `alq:showKitValue`:
+  the backup's only if this device has none (empty overrides count as none). If both
+  differ, this device's is kept and the result toast says so.
+- `alq:currentDraft`, `alq:recentIds` and any other key are never touched.
+
+If you add a key, decide how a restore should treat it and add it to `planRestore()` and to
+the backup checks in `tests/check.mjs`. Bump `backupVersion` only with a reader for the old one.
+
 ## Deployment
 
 Push to `main` → GitHub Pages rebuilds in a minute or two. The home-screen app may need
