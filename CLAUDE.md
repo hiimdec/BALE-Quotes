@@ -67,6 +67,30 @@ Conventions:
   the quote (qty > 0) — every quote stores every catalogue item, so the qty-0 rows are
   just leftovers.
 
+## Quote behaviour
+
+- **Kit value** is shown under the total in the editor, and in a box on the preview and
+  the PDF. The box (preview and PDF only) is controlled by `alq:showKitValue` (`"1"` /
+  `"0"`, on by default; Settings → "Show kit value on PDF"). It is information for
+  insurance, never part of the total.
+- **Gaffer is off by default.** A fresh quote has `gafferDays: 0` and `gafferRate: 585`.
+  The "Include gaffer" switch is derived, not stored: on means `gafferDays > 0`. Turning it
+  on sets the days to the job's days; "Apply N days to all" leaves a 0-day gaffer or van
+  at 0. Older saved quotes keep whatever rate and days they were saved with.
+- **Consumables are always 1 day.** They're bought, not hired, so the line is
+  price × qty whatever `days` says. Use `isOneOff()` / `lineTotal()` rather than
+  multiplying by `days` yourself. Totals come from `computeTotals(quote, catalog)`, which
+  rounds the discount to pence once.
+- **jsPDF is lazy.** The library is inlined in a `<script type="text/plain" id="jspdf-src">`
+  tag, so the browser doesn't parse it at launch. `loadJsPDF()` evaluates it once, on first
+  need or when the app goes idle after first paint; `buildPDF()` awaits it. Don't turn the
+  tag back into a normal script, and don't reference `window.jspdf` without `loadJsPDF()`.
+- **Rows are memoised.** `KitSection`, `ItemRow` and `PhoneItemRow` are `React.memo`
+  components fed by callbacks that never change identity (`updateItem(id, patch)`,
+  `deleteItem(id)`). Passing them a fresh inline function re-renders every row on every
+  keystroke. The phone header's auto-hide is a class toggled on the DOM, not React state,
+  for the same reason.
+
 ## Deployment
 
 Push to `main` → GitHub Pages rebuilds in a minute or two. The home-screen app may need
@@ -76,10 +100,11 @@ a syntax error in `index.html` is a white screen on set, with no console to chec
 ## When making changes
 
 1. Say what you're changing and where before touching the file.
-2. Prefer the smallest possible diff. This file is ~4,000 lines; don't reformat it.
+2. Prefer the smallest possible diff. This file is ~6,000 lines; don't reformat it.
 3. After any edit, sanity-check the script parses (e.g. `node --check` won't work on
-   HTML — extract the script block or open the file in a browser and check the console).
-4. Check layout changes at **390px** (iPhone) and **1024px** (iPad). Phone-only layout lives
+   HTML — extract the script blocks, including the `text/plain` jsPDF one, or open the
+   file in a browser and check the console).
+4. Check layout changes at **390px** and **375px** (iPhone) and **1024px** (iPad). Phone-only layout lives
    behind `useIsPhone()` and the phone media query in the app's own `<style>` block; the
    iPad layout (≥640px, Tailwind's `sm:`) must not change. The inlined Tailwind build only
    contains classes that were already in use, so write a small named rule in `<style>`
