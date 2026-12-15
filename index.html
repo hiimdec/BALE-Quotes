@@ -788,6 +788,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
        ("PDF ready · Share now"). */
     .toast-tap { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; padding: 10px 16px; }
     .toast-action { color: #fff; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+    /* Settings → Backup: "Last backup" line when there isn't a recent one. */
+    .backup-warn { color: #b45309; }
     /* Phone layout — below Tailwind's sm breakpoint, the same query as useIsPhone().
        Everything is scoped here so the iPad (>= 640px) layout is untouched. */
     @media (max-width: 639.98px) {
@@ -2059,6 +2061,164 @@ function allocateQuoteNumber(prefix) {
 async function ensureQuoteNumber(quote, prefix) {
   if (quote.quoteNumber) return quote.quoteNumber;
   return allocateQuoteNumber(prefix);
+}
+
+/* ─────────── Backup and restore ───────────
+   A backup is one JSON file holding every alq: key exactly as stored:
+     { app: "alq", backupVersion: 1, exportedAt: ISO, quoteVersion, data: { key: rawString } }
+   Restoring merges into what's on the device and never wipes: see planRestore(). */
+const LAST_BACKUP_KEY = "alq:lastBackupAt";
+const BACKUP_VERSION = 1;
+const BACKUP_STALE_DAYS = 30;
+// Settings a restore only fills in when this device has none of its own.
+const BACKUP_SETTINGS = [[CATALOG_OVERRIDES_KEY, "catalogue edits"], [BRAND_KEY, "brand name"], [QUOTE_PREFIX_KEY, "quote number prefix"], [SHOW_KIT_VALUE_KEY, "kit value setting"]];
+const shortDate = d => {
+  const t = new Date(d);
+  return isNaN(t.getTime()) ? "" : t.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric"
+  });
+};
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const backupFileName = () => `Quotes backup ${todayStr()}.json`;
+/* Every alq: key on this device, as raw strings. */
+function readAllAlq() {
+  const out = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith("alq:")) out[k] = localStorage.getItem(k);
+  }
+  return out;
+}
+function buildBackup(data, now = new Date()) {
+  return {
+    app: "alq",
+    backupVersion: BACKUP_VERSION,
+    exportedAt: now.toISOString(),
+    quoteVersion: QUOTE_VERSION,
+    data
+  };
+}
+/* Returns { backup } or { error } (a message for the toast). Nothing from a file
+   that fails here is ever written. */
+function parseBackup(text) {
+  let b;
+  try {
+    b = JSON.parse(text);
+  } catch (e) {
+    return {
+      error: "That file isn't a Quotes backup"
+    };
+  }
+  if (!b || typeof b !== "object" || b.app !== "alq") return {
+    error: "That file isn't a Quotes backup"
+  };
+  if (b.backupVersion !== BACKUP_VERSION) return {
+    error: "That backup can't be read by this version of the app"
+  };
+  const data = b.data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return {
+    error: "That backup file is damaged"
+  };
+  for (const k of Object.keys(data)) {
+    if (!k.startsWith("alq:") || typeof data[k] !== "string") return {
+      error: "That backup file is damaged"
+    };
+  }
+  return {
+    backup: b
+  };
+}
+const emptyOverrides = raw => {
+  try {
+    const o = JSON.parse(raw);
+    return !Object.keys(o.priceEdits || {}).length && !Object.keys(o.valueEdits || {}).length && !(o.additions || []).length && !(o.removals || []).length;
+  } catch (e) {
+    return true;
+  }
+};
+/* Works out what a restore would write. Pure: `local` is this device's alq: keys
+   (readAllAlq()), `backup` has passed parseBackup(). Returns
+   { writes: [[key, raw], …] in the order to write them, added, kept }.
+   - Saved quotes: only those whose id isn't in this device's index; index entries
+     merged by id, newest first.
+   - Quote counters: the higher value per year.
+   - Catalogue edits, brand, prefix, kit-value setting: the backup's only if this
+     device has none; if both exist and differ, this device's stays (listed in `kept`).
+   - The current draft, recents and anything unrecognised are never touched. */
+function planRestore(local, backup) {
+  const data = backup.data;
+  const parseIndex = raw => {
+    try {
+      const v = JSON.parse(raw);
+      return Array.isArray(v) ? v.filter(e => e && typeof e.id === "string") : [];
+    } catch (e) {
+      return [];
+    }
+  };
+  const localIndex = parseIndex(local[SAVED_INDEX_KEY]);
+  const have = new Set(localIndex.map(e => e.id));
+  const backupIndex = new Map(parseIndex(data[SAVED_INDEX_KEY]).map(e => [e.id, e]));
+  const writes = [];
+  const addedEntries = [];
+  Object.keys(data).forEach(k => {
+    if (!k.startsWith(SAVED_PREFIX)) return;
+    const id = k.slice(SAVED_PREFIX.length);
+    if (!id || have.has(id)) return;
+    let q;
+    try {
+      q = JSON.parse(data[k]);
+    } catch (e) {
+      return;
+    }
+    if (!q || typeof q !== "object" || !q.items || typeof q.items !== "object") return;
+    have.add(id);
+    writes.push([k, data[k]]);
+    let entry = backupIndex.get(id);
+    if (!entry) {
+      // In the backup but not in its index: make an entry from the quote itself.
+      let total = 0;
+      try {
+        total = computeTotals(q, CATALOG_DEFAULT).grandTotal || 0;
+      } catch (e) {}
+      entry = {
+        id,
+        name: q.jobName || "Untitled",
+        date: backup.exportedAt,
+        total
+      };
+    }
+    addedEntries.push(entry);
+  });
+  if (addedEntries.length) {
+    const time = e => {
+      const t = Date.parse(e.date);
+      return isNaN(t) ? 0 : t;
+    };
+    // Written after the quotes, so the list never points at a quote that isn't there.
+    writes.push([SAVED_INDEX_KEY, JSON.stringify([...localIndex, ...addedEntries].sort((a, b) => time(b) - time(a)))]);
+  }
+  Object.keys(data).forEach(k => {
+    if (!/^alq:quoteCounter:\d{4}$/.test(k)) return;
+    const theirs = parseInt(data[k], 10) || 0;
+    const ours = parseInt(local[k], 10) || 0;
+    if (theirs > ours) writes.push([k, String(theirs)]);
+  });
+  const kept = [];
+  BACKUP_SETTINGS.forEach(([k, label]) => {
+    if (typeof data[k] !== "string" || data[k] === "") return;
+    const isOverrides = k === CATALOG_OVERRIDES_KEY;
+    if (isOverrides && emptyOverrides(data[k])) return;
+    const ours = local[k];
+    const none = ours === undefined || ours === null || ours === "" || isOverrides && emptyOverrides(ours);
+    if (none) writes.push([k, data[k]]);else if (ours !== data[k]) kept.push(label);
+  });
+  return {
+    writes,
+    added: addedEntries.length,
+    kept
+  };
 }
 
 /* ─────────── PDF generation ─────────── */
@@ -4203,7 +4363,16 @@ function QuoteGenerator() {
         const r = await storage.get(SHOW_KIT_VALUE_KEY);
         if (r && r.value === "0") setShowKitValue(false);
       } catch (e) {}
+      try {
+        const r = await storage.get(LAST_BACKUP_KEY);
+        if (r && r.value) setLastBackupAt(r.value);
+      } catch (e) {}
     })();
+    // Ask the browser not to evict this site's storage under pressure. Best effort:
+    // the answer doesn't change anything we do.
+    try {
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    } catch (e) {}
   }, []);
 
   /* Auto-save current draft */
@@ -4288,7 +4457,8 @@ function QuoteGenerator() {
   /* One toast at a time and one timer, cleared on every new toast (each toast used
      to start its own timer, which could clear a later toast early).
      opts.sticky — stays until tapped; it comes back after any passing toast.
-     opts.action — { label, onClick }: the toast is a button; onClick runs inside the tap. */
+     opts.action — { label, onClick }: the toast is a button; onClick runs inside the tap.
+     opts.duration — ms on screen, for messages that take longer to read. */
   const toastTimer = useRef(null);
   const stickyToast = useRef(null);
   const showToast = (msg, opts = {}) => {
@@ -4300,7 +4470,7 @@ function QuoteGenerator() {
     };
     if (t.sticky) stickyToast.current = t;
     setToast(t);
-    if (!t.sticky) toastTimer.current = setTimeout(() => setToast(stickyToast.current), t.action ? 12000 : 2200);
+    if (!t.sticky) toastTimer.current = setTimeout(() => setToast(stickyToast.current), opts.duration || (t.action ? 12000 : 2200));
   };
   const tapToast = () => {
     const t = toast;
@@ -4992,6 +5162,152 @@ function QuoteGenerator() {
     setShowSettingsDialog(false);
     showToast(failed ? "Couldn't save settings — storage full?" : "Settings updated");
   };
+  /* Backup: every alq: key into one JSON file. Built synchronously inside the tap
+     (it's just a stringify), so navigator.share() still has the tap's activation —
+     the same rule the PDF share follows. "Last backup" is only stamped on success. */
+  const [lastBackupAt, setLastBackupAt] = useState(null);
+  const restoreInput = useRef(null);
+  const exportBackup = () => {
+    let file;
+    try {
+      try {
+        if (draftLoaded.current) localStorage.setItem(STORAGE_KEY, JSON.stringify(quote)); // the draft as it is now
+      } catch (e) {}
+      file = new File([JSON.stringify(buildBackup(readAllAlq()))], backupFileName(), {
+        type: "application/json"
+      });
+    } catch (e) {
+      console.error(e);
+      showToast("Backup failed — try again");
+      return;
+    }
+    const stamp = () => {
+      const now = new Date().toISOString();
+      try {
+        localStorage.setItem(LAST_BACKUP_KEY, now);
+      } catch (e) {}
+      setLastBackupAt(now);
+    };
+    let share = false;
+    try {
+      share = (isPhone || isStandalone()) && !!navigator.canShare && navigator.canShare({
+        files: [file]
+      });
+    } catch (e) {}
+    if (share) {
+      let sharing;
+      try {
+        sharing = navigator.share({
+          files: [file],
+          title: "Quotes backup"
+        });
+      } catch (e) {
+        console.error(e);
+        showToast("Backup failed — try again");
+        return;
+      }
+      sharing.then(() => {
+        stamp();
+        showToast("Backup exported");
+      }, e => {
+        if (e && e.name === "AbortError") return; // share sheet closed
+        console.error(e);
+        showToast("Backup failed — try again");
+      });
+    } else {
+      downloadFile(file);
+      stamp();
+      showToast("Backup downloaded");
+    }
+  };
+  /* After a restore, re-read what it may have written so nothing needs a relaunch.
+     The Settings fields are open at the time, so they follow too. */
+  const reloadRestored = keys => {
+    const read = k => {
+      try {
+        return localStorage.getItem(k);
+      } catch (e) {
+        return null;
+      }
+    };
+    try {
+      const raw = read(SAVED_INDEX_KEY);
+      if (raw) setSavedList(JSON.parse(raw));
+    } catch (e) {}
+    if (keys.has(CATALOG_OVERRIDES_KEY)) {
+      try {
+        setCatalogOverrides(JSON.parse(read(CATALOG_OVERRIDES_KEY)));
+      } catch (e) {}
+    }
+    if (keys.has(BRAND_KEY)) {
+      const v = read(BRAND_KEY) || DEFAULT_BRAND;
+      setBrandName(v);
+      setBrandInput(v);
+    }
+    if (keys.has(QUOTE_PREFIX_KEY)) {
+      const v = read(QUOTE_PREFIX_KEY) || DEFAULT_QUOTE_PREFIX;
+      setQuoteNumberPrefix(v);
+      setPrefixInput(v);
+    }
+    if (keys.has(SHOW_KIT_VALUE_KEY)) {
+      const on = read(SHOW_KIT_VALUE_KEY) !== "0";
+      setShowKitValue(on);
+      setKitValueInput(on);
+    }
+  };
+  const applyRestore = plan => {
+    const keys = new Set(plan.writes.map(w => w[0]));
+    try {
+      plan.writes.forEach(([k, v]) => localStorage.setItem(k, v));
+    } catch (e) {
+      console.error(e);
+      reloadRestored(keys);
+      showToast("Restore failed — storage full?");
+      return;
+    }
+    reloadRestored(keys);
+    const what = plan.added ? `Restored ${plural(plan.added, "quote")}` : "Restored settings";
+    showToast(plan.kept.length ? `${what} · kept this phone's ${plan.kept.join(", ")}` : what, {
+      duration: plan.kept.length ? 6000 : undefined
+    });
+  };
+  const onRestoreFile = async e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = ""; // so the same file can be chosen again
+    if (!file) return;
+    let text;
+    try {
+      text = await file.text();
+    } catch (err) {
+      showToast("Couldn't read that file");
+      return;
+    }
+    const parsed = parseBackup(text);
+    if (parsed.error) {
+      showToast(parsed.error, {
+        duration: 4000
+      });
+      return;
+    }
+    const plan = planRestore(readAllAlq(), parsed.backup);
+    if (!plan.writes.length) {
+      showToast(plan.kept.length ? `Nothing new in that backup · kept this phone's ${plan.kept.join(", ")}` : "Nothing new in that backup", {
+        duration: 5000
+      });
+      return;
+    }
+    const made = shortDate(parsed.backup.exportedAt);
+    setConfirm({
+      title: "Restore from backup?",
+      body: `${plan.added ? `Add ${plural(plan.added, "quote")}` : "Restore settings and quote numbering"} from a backup${made ? ` made ${made}` : ""}? Quotes on this phone are kept.`,
+      confirmLabel: "Restore",
+      onConfirm: () => {
+        setConfirm(null);
+        applyRestore(plan);
+      }
+    });
+  };
+  const backupStale = !lastBackupAt || Date.now() - Date.parse(lastBackupAt) > BACKUP_STALE_DAYS * 86400000;
   const saveCatalog = async newOverrides => {
     setCatalogOverrides(newOverrides);
     let failed = false;
@@ -5968,7 +6284,33 @@ function QuoteGenerator() {
   }, "Edit master prices, add or remove items.")), /*#__PURE__*/React.createElement(ChevRightIcon, {
     size: 16,
     className: "text-slate-400"
-  })))), /*#__PURE__*/React.createElement("div", {
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "border-t border-slate-100 pt-5"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "text-[10px] uppercase tracking-[0.18em] text-slate-500 font-semibold mb-1.5"
+  }, "Backup"), /*#__PURE__*/React.createElement("p", {
+    className: "text-xs text-slate-500 mb-3"
+  }, "Saved quotes, catalogue edits and settings are kept on this device only. Export a backup now and then and keep the file somewhere else — Files, iCloud Drive or an email to yourself. Restoring adds what's in a backup; it never removes anything."), /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-wrap gap-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: exportBackup,
+    className: "px-4 py-2 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800 text-sm"
+  }, "Export backup"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => restoreInput.current && restoreInput.current.click(),
+    className: "px-4 py-2 rounded-lg text-slate-900 font-semibold bg-slate-100 hover:bg-slate-200 text-sm"
+  }, "Restore from backup")), /*#__PURE__*/React.createElement("input", {
+    ref: restoreInput,
+    type: "file",
+    accept: "application/json,.json",
+    onChange: onRestoreFile,
+    "aria-label": "Backup file to restore",
+    style: {
+      display: "none"
+    }
+  }), /*#__PURE__*/React.createElement("div", {
+    className: `text-xs mt-2 ${backupStale ? "backup-warn" : "text-slate-500"}`,
+    "data-last-backup": true
+  }, "Last backup: ", lastBackupAt ? shortDate(lastBackupAt) : "never", lastBackupAt && backupStale ? ` — more than ${BACKUP_STALE_DAYS} days ago` : ""))), /*#__PURE__*/React.createElement("div", {
     className: "flex justify-end gap-2 mt-5"
   }, /*#__PURE__*/React.createElement("button", {
     onClick: () => setShowSettingsDialog(false),
