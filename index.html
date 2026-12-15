@@ -773,6 +773,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     .mini-switch[aria-checked="true"] { background: #3b82f6; }
     .mini-switch[aria-checked="true"]::after { transform: translateX(18px); }
     .row-off .row-dim { opacity: 0.45; }
+    /* A field with a problem: red label (which carries the message) and outline. */
+    .field-label-err { color: #dc2626; }
+    .field-err, .field-err:focus { box-shadow: 0 0 0 2px #ef4444; }
+    /* Toasts that can be tapped: the sticky "Update ready" one and action toasts
+       ("PDF ready · Share now"). */
+    .toast-tap { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; padding: 10px 16px; }
+    .toast-action { color: #fff; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
     /* Phone layout — below Tailwind's sm breakpoint, the same query as useIsPhone().
        Everything is scoped here so the iPad (>= 640px) layout is untouched. */
     @media (max-width: 639.98px) {
@@ -809,6 +816,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       /* Catalogue editor's add-item form: name on its own line, the rest beneath. */
       .cat-add { flex-wrap: wrap; }
       .cat-add-name { flex: 1 1 100%; }
+      /* Preview: room for the fixed Share / Download bar. */
+      .preview-pad { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
       .tap-44 { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
       /* iOS zooms the page when a focused control is under 16px. Tailwind's text-sm
          (a class) beats a bare element selector, so :root lifts specificity above it. */
@@ -1731,7 +1740,11 @@ const RECENT_MAX = 5;
 const DISCOUNT_WARN_PCT = 50;
 const money = n => {
   if (isNaN(n) || n === null) n = 0;
-  return "£" + Number(n).toLocaleString("en-GB", {
+  n = Number(n);
+  // The sign goes before the pound sign (-£449.10), and only when the rounded
+  // figure isn't zero.
+  const negative = n < 0 && Math.round(Math.abs(n) * 100) > 0;
+  return (negative ? "-" : "") + "£" + Math.abs(n).toLocaleString("en-GB", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   });
@@ -1990,25 +2003,77 @@ function computeTotals(quote, catalog) {
    {PREFIX}-{YYYY}-{NNN}, e.g. ALQ-2026-014 — padded to three digits, and
    rolling over to four on its own if it ever gets there. Once assigned, the
    number is frozen on the quote and never changes. Per-device; never syncs. */
+const quoteCounterKey = () => QUOTE_COUNTER_PREFIX + new Date().getFullYear();
+const readQuoteCounter = () => {
+  try {
+    return parseInt(localStorage.getItem(quoteCounterKey()), 10) || 0;
+  } catch (e) {
+    return 0;
+  }
+};
+const formatQuoteNumber = (prefix, n) => `${(prefix || "").trim() || DEFAULT_QUOTE_PREFIX}-${new Date().getFullYear()}-${String(n).padStart(3, "0")}`;
+/* The number the next allocation will give, without taking it. The PDF is built
+   ahead of the share tap with this; the number is only committed on the tap. */
+const peekQuoteNumber = prefix => formatQuoteNumber(prefix, readQuoteCounter() + 1);
+/* Takes the next number. Synchronous, so it can run inside a tap handler straight
+   after navigator.share(). Throws if storage can't be written. */
+function allocateQuoteNumber(prefix) {
+  const n = readQuoteCounter() + 1;
+  localStorage.setItem(quoteCounterKey(), String(n));
+  return formatQuoteNumber(prefix, n);
+}
 async function ensureQuoteNumber(quote, prefix) {
   if (quote.quoteNumber) return quote.quoteNumber;
-  const year = new Date().getFullYear();
-  const key = QUOTE_COUNTER_PREFIX + year;
-  let n = 0;
-  try {
-    const r = await storage.get(key);
-    n = parseInt(r && r.value, 10) || 0;
-  } catch (e) {}
-  n += 1;
-  await storage.set(key, String(n));
-  const p = (prefix || "").trim() || DEFAULT_QUOTE_PREFIX;
-  return `${p}-${year}-${String(n).padStart(3, "0")}`;
+  return allocateQuoteNumber(prefix);
 }
 
 /* ─────────── PDF generation ─────────── */
-async function generatePDF(quote, totals, brandName, catalog, opts = {}) {
+/* jsPDF's built-in Helvetica only covers WinAnsi (Windows-1252). Anything else is
+   written as raw bytes — "→" came out as "!'" — so every string drawn on the PDF
+   goes through pdfSafe(): typographic characters become plain equivalents, and
+   whatever still isn't WinAnsi (emoji, other scripts) is dropped. */
+const PDF_CHAR_MAP = {
+  "\u2018": "'", "\u2019": "'", "\u201A": "'", "\u2032": "'",
+  "\u201C": '"', "\u201D": '"', "\u201E": '"', "\u2033": '"',
+  "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2212": "-", "\u2015": "\u2014",
+  "\u2026": "...",
+  "\u2190": "<-", "\u2192": "->", "\u2194": "<->", "\u21D0": "<=", "\u21D2": "=>",
+  "\u00A0": " ", "\u2009": " ", "\u200A": " ", "\u202F": " ", "\t": " "
+};
+// Outside ASCII and Latin-1, the only characters kept: en dash, em dash, euro,
+// bullet, trade mark — all in WinAnsi.
+const PDF_KEEP = "\u2013\u2014\u20AC\u2022\u2122";
+const pdfSafe = s => String(s === null || s === undefined ? "" : s).normalize("NFC").replace(/[^\x20-\x7E\n]/g, ch => {
+  if (PDF_CHAR_MAP[ch] !== undefined) return PDF_CHAR_MAP[ch];
+  const c = ch.charCodeAt(0);
+  if (c >= 0xA1 && c <= 0xFF || PDF_KEEP.includes(ch)) return ch;
+  return "";
+});
+
+/* "ALQ-2026-014 Dove Commercial.pdf" — spaces and case kept, only characters that
+   are illegal in file names removed. "Quote 2026-12-15.pdf" when there's no job name. */
+const pdfFileName = quote => {
+  const clean = s => String(s || "").replace(/[\/\\:*?"<>|\u0000-\u001F]/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "");
+  const job = clean(quote.jobName).slice(0, 80).trim();
+  if (!job) return `Quote ${todayStr()}.pdf`;
+  const number = clean(quote.quoteNumber);
+  return `${number ? number + " " : ""}${job}.pdf`;
+};
+
+/* Shoot dates as printed on the preview and PDF. An end date before the start is
+   ignored (it used to print "null days"); the edit view flags it instead. */
+const shootDatesText = quote => {
+  if (!quote.dateStart) return null;
+  const days = quote.dateEnd ? computeDaysFromRange(quote.dateStart, quote.dateEnd) : null;
+  if (!days) return dateFmt(quote.dateStart);
+  if (quote.dateEnd === quote.dateStart) return `${dateFmt(quote.dateStart)}  ·  1 day`;
+  return `${dateFmt(quote.dateStart)} – ${dateFmt(quote.dateEnd)}  ·  ${days} day${days !== 1 ? "s" : ""}`;
+};
+const endBeforeStart = quote => !!(quote.dateStart && quote.dateEnd && quote.dateEnd < quote.dateStart);
+
+/* Draws the quote and returns { doc, fileName }. Nothing is saved or shared here. */
+async function buildPDF(quote, totals, brandName, catalog, opts = {}) {
   const {
-    returnBlob = false,
     showKitValue = true
   } = opts;
   const {
@@ -2043,6 +2108,15 @@ async function generatePDF(quote, totals, brandName, catalog, opts = {}) {
     doc.setFont("helvetica", weight);
     doc.setTextColor(color[0], color[1], color[2]);
   };
+  // All text goes through pdfSafe.
+  const text = (s, x, yy, o) => doc.text(pdfSafe(s), x, yy, o);
+  // One line, cut with "..." if it's wider than maxW at the current font.
+  const fit = (s, maxW) => {
+    let out = pdfSafe(s).replace(/\n/g, " ");
+    if (doc.getTextWidth(out) <= maxW) return out;
+    while (out.length > 1 && doc.getTextWidth(out + "...") > maxW) out = out.slice(0, -1);
+    return out.trimEnd() + "...";
+  };
   const drawLine = (yy, color = LINE, width = 0.2) => {
     doc.setDrawColor(color[0], color[1], color[2]);
     doc.setLineWidth(width);
@@ -2059,66 +2133,71 @@ async function generatePDF(quote, totals, brandName, catalog, opts = {}) {
   doc.setFillColor(BLUE[0], BLUE[1], BLUE[2]);
   doc.circle(mL + 4, y + 4, 4, "F");
   setText(8, "bold", BLUE_DARK);
-  doc.text((brandName || DEFAULT_BRAND).toUpperCase(), mL + 11, y + 5.5);
+  text(fit((brandName || DEFAULT_BRAND).toUpperCase(), contentW - 11), mL + 11, y + 5.5);
   y += 12;
+  const top = y;
+  // Long job names wrap (up to three lines) in the space left of the date block,
+  // so they can't run into it.
+  const titleW = contentW - 52;
   setText(22, "normal", DARK);
-  doc.text(quote.jobName || "Quote", mL, y + 3);
+  let titleLines = doc.splitTextToSize(pdfSafe(quote.jobName || "Quote").replace(/\n/g, " "), titleW);
+  if (titleLines.length > 3) titleLines = [titleLines[0], titleLines[1], fit(titleLines.slice(2).join(" "), titleW)];
+  titleLines.forEach((line, i) => doc.text(line, mL, top + 3 + i * 9));
   setText(7, "bold", MUTED);
-  doc.text("QUOTE DATE", pageW - mR, y - 5, {
+  text("QUOTE DATE", pageW - mR, top - 5, {
     align: "right"
   });
   setText(10, "bold", DARK);
-  doc.text(dateFmt(quote.jobDate), pageW - mR, y, {
+  text(dateFmt(quote.jobDate), pageW - mR, top, {
     align: "right"
   });
-  y += 7;
-  setText(9, "normal", MUTED);
-  doc.text("Lighting Quotation", mL, y);
   // Quote number sits under the date block, top right. Only drawn once one has
   // been allocated, so the header is unchanged for quotes without a number.
   if (quote.quoteNumber) {
     setText(7, "bold", MUTED);
-    doc.text("QUOTE NO.", pageW - mR, y - 2, {
+    text("QUOTE NO.", pageW - mR, top + 5, {
       align: "right"
     });
     setText(10, "bold", DARK);
-    doc.text(quote.quoteNumber, pageW - mR, y + 3, {
+    text(quote.quoteNumber, pageW - mR, top + 10, {
       align: "right"
     });
-    y += 6;
   }
+  y = top + 7 + (titleLines.length - 1) * 9 + (titleLines.length > 1 ? 1.5 : 0);
+  setText(9, "normal", MUTED);
+  text("Lighting Quotation", mL, y);
+  if (quote.quoteNumber) y = Math.max(y, top + 13);
   y += 5;
   drawLine(y, DARK, 0.6);
   y += 6;
   setText(7, "bold", MUTED);
-  doc.text("PRODUCTION", mL, y);
-  doc.text("PRODUCER", mL + contentW / 2, y);
+  text("PRODUCTION", mL, y);
+  text("PRODUCER", mL + contentW / 2, y);
   y += 4;
   setText(10, "bold", DARK);
-  doc.text(quote.productionCompany || "—", mL, y);
-  doc.text(quote.producer || "—", mL + contentW / 2, y);
+  text(fit(quote.productionCompany || "—", contentW / 2 - 6), mL, y);
+  text(fit(quote.producer || "—", contentW / 2), mL + contentW / 2, y);
   y += 7;
-  if (quote.dateStart) {
-    let dateText = dateFmt(quote.dateStart);
-    if (quote.dateEnd) {
-      const days = computeDaysFromRange(quote.dateStart, quote.dateEnd);
-      dateText = `${dateFmt(quote.dateStart)} → ${dateFmt(quote.dateEnd)}  ·  ${days} day${days !== 1 ? "s" : ""}`;
-    }
+  const dateText = shootDatesText(quote);
+  if (dateText) {
     setText(7, "bold", MUTED);
-    doc.text("SHOOT DATES", mL, y);
+    text("SHOOT DATES", mL, y);
     y += 4;
     setText(10, "bold", DARK);
-    doc.text(dateText, mL, y);
+    text(dateText, mL, y);
     y += 7;
   }
   y += 3;
-  const drawSectionHeader = (label, noDiscount) => {
+  // The section being drawn. If its rows run onto a new page, its header (with the
+  // column labels) is repeated at the top of that page.
+  let openSection = null;
+  const drawSectionHeader = (label, noDiscount, continued = false) => {
     ensureSpace(14);
     setText(10, "bold", DARK);
-    doc.text(label.toUpperCase(), mL, y);
+    text(label.toUpperCase() + (continued ? " (CONTINUED)" : ""), mL, y);
     if (noDiscount) {
       setText(7, "normal", MUTED);
-      doc.text("NO DISCOUNT APPLIED", pageW - mR, y, {
+      text("NO DISCOUNT APPLIED", pageW - mR, y, {
         align: "right"
       });
     }
@@ -2126,43 +2205,49 @@ async function generatePDF(quote, totals, brandName, catalog, opts = {}) {
     drawLine(y, [148, 163, 184], 0.4);
     y += 4;
     setText(7, "bold", MUTED);
-    doc.text("ITEM", COL_ITEM, y);
-    doc.text("PRICE", COL_PRICE, y, {
+    text("ITEM", COL_ITEM, y);
+    text("PRICE", COL_PRICE, y, {
       align: "right"
     });
-    doc.text("DAYS", COL_DAYS, y, {
+    text("DAYS", COL_DAYS, y, {
       align: "center"
     });
-    doc.text("QTY", COL_QTY, y, {
+    text("QTY", COL_QTY, y, {
       align: "center"
     });
-    doc.text("TOTAL", COL_TOTAL, y, {
+    text("TOTAL", COL_TOTAL, y, {
       align: "right"
     });
     y += 3;
+    openSection = {
+      label,
+      noDiscount
+    };
   };
   const drawRow = (name, price, days, qty, total) => {
     setText(9, "normal", DARK);
-    const nameLines = doc.splitTextToSize(name, 95);
+    const nameLines = doc.splitTextToSize(pdfSafe(name), 95);
     const rowH = Math.max(5, nameLines.length * 4 + 1);
     if (y + rowH > pageH - mB) {
       doc.addPage();
       y = mT;
+      if (openSection) drawSectionHeader(openSection.label, openSection.noDiscount, true);
+      setText(9, "normal", DARK);
     }
     nameLines.forEach((line, i) => doc.text(line, COL_ITEM, y + i * 4));
     const baseY = y;
     setText(9, "normal", MID);
-    if (price !== null) doc.text(price, COL_PRICE, baseY, {
+    if (price !== null) text(price, COL_PRICE, baseY, {
       align: "right"
     });
-    if (days !== null) doc.text(String(days), COL_DAYS, baseY, {
+    if (days !== null) text(String(days), COL_DAYS, baseY, {
       align: "center"
     });
-    if (qty !== null) doc.text(String(qty), COL_QTY, baseY, {
+    if (qty !== null) text(String(qty), COL_QTY, baseY, {
       align: "center"
     });
     setText(9, "bold", DARK);
-    doc.text(total, COL_TOTAL, baseY, {
+    text(total, COL_TOTAL, baseY, {
       align: "right"
     });
     y += rowH + 0.5;
@@ -2177,6 +2262,7 @@ async function generatePDF(quote, totals, brandName, catalog, opts = {}) {
     });
     y += 5;
   });
+  // No heading at all when there's nothing under it.
   const hasServices = totals.gaffer > 0 || totals.van > 0 || totals.delivery > 0 || totals.consumablesEst > 0;
   if (hasServices) {
     drawSectionHeader("Services & Transport", true);
@@ -2186,6 +2272,7 @@ async function generatePDF(quote, totals, brandName, catalog, opts = {}) {
     if (totals.consumablesEst > 0) drawRow("Consumables estimate (charged as used)", null, null, null, money(totals.consumablesEst));
     y += 5;
   }
+  openSection = null;
   ensureSpace(50);
   drawLine(y, DARK, 0.6);
   y += 6;
@@ -2202,11 +2289,11 @@ async function generatePDF(quote, totals, brandName, catalog, opts = {}) {
     doc.setLineWidth(0.3);
     doc.roundedRect(bx, by, bw, bh, 1.5, 1.5, "S");
     setText(7, "bold", MUTED);
-    doc.text("KIT VALUE (REPLACEMENT, INC VAT)", bx + 4, by + 5.5);
+    text("KIT VALUE (REPLACEMENT, INC VAT)", bx + 4, by + 5.5);
     setText(11, "bold", DARK);
-    doc.text(money(totals.kitValue), bx + 4, by + 11.5);
+    text(money(totals.kitValue), bx + 4, by + 11.5);
     setText(7, "normal", MUTED);
-    doc.text("For insurance purposes. Not a charge.", bx + 4, by + 16);
+    text("For insurance purposes. Not a charge.", bx + 4, by + 16);
   }
   const totalRow = (label, value, opts = {}) => {
     const {
@@ -2215,8 +2302,8 @@ async function generatePDF(quote, totals, brandName, catalog, opts = {}) {
     } = opts;
     ensureSpace(6);
     setText(9, bold ? "bold" : "normal", muted ? MUTED : DARK);
-    doc.text(label, tLabelX, y);
-    doc.text(money(value), tValueX, y, {
+    text(label, tLabelX, y);
+    text(money(value), tValueX, y, {
       align: "right"
     });
     y += 5;
@@ -2240,9 +2327,9 @@ async function generatePDF(quote, totals, brandName, catalog, opts = {}) {
   doc.line(tLabelX - 5, y, tValueX, y);
   y += 6;
   setText(8, "bold", DARK);
-  doc.text("TOTAL", tLabelX, y + 4);
+  text("TOTAL", tLabelX, y + 4);
   setText(20, "bold", BLUE_DARK);
-  doc.text(money(totals.grandTotal), tValueX, y + 5, {
+  text(money(totals.grandTotal), tValueX, y + 5, {
     align: "right"
   });
   y += 14;
@@ -2252,10 +2339,10 @@ async function generatePDF(quote, totals, brandName, catalog, opts = {}) {
     drawLine(y, LINE, 0.3);
     y += 5;
     setText(7, "bold", MUTED);
-    doc.text("NOTES", mL, y);
+    text("NOTES", mL, y);
     y += 4;
     setText(9, "normal", MID);
-    const lines = doc.splitTextToSize(quote.notes, contentW);
+    const lines = doc.splitTextToSize(pdfSafe(quote.notes), contentW);
     lines.forEach(line => {
       ensureSpace(5);
       doc.text(line, mL, y);
@@ -2266,62 +2353,56 @@ async function generatePDF(quote, totals, brandName, catalog, opts = {}) {
   for (let i = 1; i <= pageCount; i++) {
     doc.setPage(i);
     setText(7, "normal", MUTED);
-    doc.text("Cross hires available on request · Consumables charged as used", mL, pageH - 8);
-    doc.text(brandName || DEFAULT_BRAND, pageW - mR, pageH - 8, {
+    text("Cross hires available on request · Consumables charged as used", mL, pageH - 8);
+    text(fit(brandName || DEFAULT_BRAND, 60), pageW - mR, pageH - 8, {
       align: "right"
     });
-    doc.text(`Page ${i} of ${pageCount}`, pageW / 2, pageH - 8, {
+    text(`Page ${i} of ${pageCount}`, pageW / 2, pageH - 8, {
       align: "center"
     });
   }
-  const safeName = slug(quote.jobName || "quote");
-  const safeBrand = slug(brandName || "quote");
-  const fileName = `${safeBrand}-${safeName}-${todayStr()}.pdf`;
-  if (returnBlob) {
-    const blob = doc.output("blob");
-    return {
-      blob,
-      fileName
-    };
-  }
+  return {
+    doc,
+    fileName: pdfFileName(quote)
+  };
+}
+
+/* Download path (iPad in Safari, desktop): build and save. */
+async function generatePDF(quote, totals, brandName, catalog, opts = {}) {
+  const {
+    doc,
+    fileName
+  } = await buildPDF(quote, totals, brandName, catalog, opts);
   doc.save(fileName);
   return {
     fileName
   };
 }
 
-/* ─────────── Share helper (uses Web Share API where available) ─────────── */
-async function sharePDF(quote, totals, brandName, catalog, opts = {}) {
+/* The PDF as a File, ready to hand to navigator.share(). Built ahead of the tap:
+   iOS only allows share() while the tap's user activation is live, and awaiting a
+   PDF build first can lose it (NotAllowedError). */
+async function buildPdfFile(quote, totals, brandName, catalog, opts = {}) {
   const {
-    blob,
+    doc,
     fileName
-  } = await generatePDF(quote, totals, brandName, catalog, {
-    ...opts,
-    returnBlob: true
-  });
-  const file = new File([blob], fileName, {
+  } = await buildPDF(quote, totals, brandName, catalog, opts);
+  return new File([doc.output("blob")], fileName, {
     type: "application/pdf"
   });
-  if (navigator.canShare && navigator.canShare({
-    files: [file]
-  })) {
-    await navigator.share({
-      files: [file],
-      title: quote.jobName || "Quote",
-      text: `${brandName || DEFAULT_BRAND} — ${quote.jobName || "Quote"}`
-    });
-    return "shared";
-  }
-  // Fallback: trigger a download
-  const url = URL.createObjectURL(blob);
+}
+
+/* Blob-URL download of a built file. Not for the home-screen app with file sharing —
+   there it opens a viewer with no way back, so that path shares instead. */
+function downloadFile(file) {
+  const url = URL.createObjectURL(file);
   const a = document.createElement("a");
   a.href = url;
-  a.download = fileName;
+  a.download = file.name;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return "downloaded";
 }
 
 /* ─────────── Components ─────────── */
@@ -2340,18 +2421,23 @@ function Field({
   value,
   onChange,
   type = "text",
-  placeholder
+  placeholder,
+  error
 }) {
+  // An error replaces the label text (in red) rather than adding a line, so the
+  // fields beside it don't shift.
   return /*#__PURE__*/React.createElement("label", {
     className: "block"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "text-[10px] uppercase tracking-[0.18em] text-slate-500 font-semibold mb-1.5 field-label"
-  }, label), /*#__PURE__*/React.createElement("input", {
+    className: `text-[10px] uppercase tracking-[0.18em] text-slate-500 font-semibold mb-1.5 field-label${error ? " field-label-err" : ""}`
+  }, error || label), /*#__PURE__*/React.createElement("input", {
     type: type,
     value: value || "",
     onChange: e => onChange(e.target.value),
     placeholder: placeholder,
-    className: `w-full px-3 py-2.5 bg-slate-50 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 focus:bg-white transition${type === "date" ? " date-input" : ""}`
+    "aria-label": label,
+    "aria-invalid": error ? true : undefined,
+    className: `w-full px-3 py-2.5 bg-slate-50 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 focus:bg-white transition${type === "date" ? " date-input" : ""}${error ? " field-err" : ""}`
   }));
 }
 function Modal({
@@ -3001,7 +3087,7 @@ const shootRangeShort = (start, end) => {
     month: "short"
   });
   const s = localDate(start);
-  if (!end || end === start) return dayMonth(s);
+  if (!end || end <= start) return dayMonth(s); // one day, or an end before the start
   const e = localDate(end);
   return s.getMonth() === e.getMonth() && s.getFullYear() === e.getFullYear() ? `${s.getDate()}–${dayMonth(e)}` : `${dayMonth(s)}–${dayMonth(e)}`;
 };
@@ -3463,7 +3549,8 @@ function PreviewView({
   onBack,
   onDownload,
   onShare,
-  downloading
+  downloading,
+  sharePending
 }) {
   const isPhone = useIsPhone();
   const shareFirst = useMemo(() => isStandalone() && canSharePdfFiles(), []);
@@ -3479,15 +3566,9 @@ function PreviewView({
     });
     return out;
   }, [quote.items, catalog]);
-  const shootRange = useMemo(() => {
-    if (quote.dateStart && quote.dateEnd) {
-      const days = computeDaysFromRange(quote.dateStart, quote.dateEnd);
-      return `${dateFmt(quote.dateStart)} → ${dateFmt(quote.dateEnd)}  ·  ${days} day${days !== 1 ? "s" : ""}`;
-    }
-    if (quote.dateStart) return dateFmt(quote.dateStart);
-    return null;
-  }, [quote.dateStart, quote.dateEnd]);
+  const shootRange = useMemo(() => shootDatesText(quote), [quote.dateStart, quote.dateEnd]);
   const canShare = typeof navigator !== "undefined" && !!navigator.canShare;
+  const hasServices = totals.gaffer > 0 || totals.van > 0 || totals.delivery > 0 || totals.consumablesEst > 0;
   return /*#__PURE__*/React.createElement("div", {
     className: "min-h-screen bg-slate-100 text-slate-900"
   }, /*#__PURE__*/React.createElement("div", {
@@ -3500,17 +3581,19 @@ function PreviewView({
     className: "h-10 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm font-medium flex items-center gap-2 hdr-btn"
   }, /*#__PURE__*/React.createElement(EditIcon, {
     size: 16
-  }), isPhone ? " Back" : " Back to edit"), /*#__PURE__*/React.createElement("div", {
+  }), isPhone ? " Back" : " Back to edit"),
+  // Phones: the top bar is just Back; Share / Download is the big button in the
+  // bottom bar below. iPad keeps its buttons here.
+  !isPhone && /*#__PURE__*/React.createElement("div", {
     className: "flex items-center gap-2"
   }, shareFirst ? /*#__PURE__*/React.createElement("button", {
     onClick: onShare,
-    disabled: downloading,
     className: "h-10 px-4 rounded-lg bg-blue-500 text-white hover:bg-blue-400 disabled:opacity-70 text-sm font-semibold flex items-center gap-2 hdr-btn"
-  }, downloading ? /*#__PURE__*/React.createElement(LoaderIcon, {
+  }, sharePending ? /*#__PURE__*/React.createElement(LoaderIcon, {
     size: 16
   }) : /*#__PURE__*/React.createElement(ShareIcon, {
     size: 16
-  }), downloading ? "Preparing…" : "Share PDF") : /*#__PURE__*/React.createElement(React.Fragment, null, canShare && /*#__PURE__*/React.createElement("button", {
+  }), sharePending ? "Preparing…" : "Share PDF") : /*#__PURE__*/React.createElement(React.Fragment, null, canShare && /*#__PURE__*/React.createElement("button", {
     onClick: onShare,
     disabled: downloading,
     "aria-label": "Share",
@@ -3526,7 +3609,7 @@ function PreviewView({
   }) : /*#__PURE__*/React.createElement(DownloadIcon, {
     size: 16
   }), downloading ? "Building…" : "Download PDF"))))), /*#__PURE__*/React.createElement("div", {
-    className: "max-w-4xl mx-auto py-8 px-4 safe-bottom"
+    className: "max-w-4xl mx-auto py-8 px-4 safe-bottom preview-pad"
   }, /*#__PURE__*/React.createElement("div", {
     className: "bg-white shadow-xl p-6 sm:p-10"
   }, /*#__PURE__*/React.createElement("div", {
@@ -3637,7 +3720,7 @@ function PreviewView({
     style: {
       fontFamily: "'JetBrains Mono', monospace"
     }
-  }, money(Number(it.price) * Number(it.days) * Number(it.qty))))))))), /*#__PURE__*/React.createElement("div", {
+  }, money(Number(it.price) * Number(it.days) * Number(it.qty))))))))), hasServices && /*#__PURE__*/React.createElement("div", {
     className: "mb-6"
   }, /*#__PURE__*/React.createElement("div", {
     className: "flex items-baseline justify-between mb-2 pb-1 border-b border-slate-200"
@@ -3779,7 +3862,26 @@ function PreviewView({
     className: "text-[10px] uppercase tracking-widest text-slate-400 font-semibold mb-1"
   }, "Notes"), quote.notes), /*#__PURE__*/React.createElement("div", {
     className: "mt-10 pt-4 border-t border-slate-200 text-[11px] text-slate-500 flex justify-between"
-  }, /*#__PURE__*/React.createElement("span", null, "Cross hires available on request \xB7 Consumables charged as used"), /*#__PURE__*/React.createElement("span", null, brandName || DEFAULT_BRAND)))));
+  }, /*#__PURE__*/React.createElement("span", null, "Cross hires available on request \xB7 Consumables charged as used"), /*#__PURE__*/React.createElement("span", null, brandName || DEFAULT_BRAND)))), isPhone && /*#__PURE__*/React.createElement("div", {
+    className: "fixed bottom-0 inset-x-0 bg-slate-900 z-30 safe-bottom"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "px-4 py-3"
+  }, shareFirst ? /*#__PURE__*/React.createElement("button", {
+    onClick: onShare,
+    className: "w-full h-12 rounded-lg bg-blue-500 text-white font-semibold flex items-center justify-center gap-2"
+  }, sharePending ? /*#__PURE__*/React.createElement(LoaderIcon, {
+    size: 18
+  }) : /*#__PURE__*/React.createElement(ShareIcon, {
+    size: 18
+  }), sharePending ? "Preparing…" : "Share PDF") : /*#__PURE__*/React.createElement("button", {
+    onClick: onDownload,
+    disabled: downloading,
+    className: "w-full h-12 rounded-lg bg-blue-500 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-70"
+  }, downloading ? /*#__PURE__*/React.createElement(LoaderIcon, {
+    size: 18
+  }) : /*#__PURE__*/React.createElement(DownloadIcon, {
+    size: 18
+  }), downloading ? "Building…" : "Download PDF"))));
 }
 
 /* ─────────── Main app ─────────── */
@@ -3933,10 +4035,31 @@ function QuoteGenerator() {
       };
     });
   }, [liveCatalog]);
-  const showToast = msg => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2200);
+  /* One toast at a time and one timer, cleared on every new toast (each toast used
+     to start its own timer, which could clear a later toast early).
+     opts.sticky — stays until tapped; it comes back after any passing toast.
+     opts.action — { label, onClick }: the toast is a button; onClick runs inside the tap. */
+  const toastTimer = useRef(null);
+  const stickyToast = useRef(null);
+  const showToast = (msg, opts = {}) => {
+    clearTimeout(toastTimer.current);
+    const t = {
+      msg,
+      sticky: !!opts.sticky,
+      action: opts.action || null
+    };
+    if (t.sticky) stickyToast.current = t;
+    setToast(t);
+    if (!t.sticky) toastTimer.current = setTimeout(() => setToast(stickyToast.current), t.action ? 12000 : 2200);
   };
+  const tapToast = () => {
+    const t = toast;
+    clearTimeout(toastTimer.current);
+    if (t && t.sticky) stickyToast.current = null;
+    setToast(t && t.sticky ? null : stickyToast.current);
+    if (t && t.action) t.action.onClick();
+  };
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
 
   /* Register the service worker for offline support (see sw.js). Relative path
      so the scope is correct on the GitHub Pages subpath. When it fetches a new
@@ -3947,7 +4070,9 @@ function QuoteGenerator() {
     const announce = () => {
       if (announced) return;
       announced = true;
-      showToast("Update ready — reopen to apply");
+      showToast("Update ready — reopen to apply", {
+        sticky: true
+      });
     };
     const onMessage = e => {
       if (e.data && e.data.type === "SW_UPDATE_READY") announce();
@@ -4316,23 +4441,215 @@ function QuoteGenerator() {
       setDownloading(false);
     }
   };
-  const handleSharePDF = async () => {
-    if (downloading) return;
-    setDownloading(true);
-    showToast("Preparing PDF…");
-    try {
-      const result = await sharePDF(await withQuoteNumber(), totals, brandName, liveCatalog, {
-        showKitValue
-      });
-      showToast(result === "shared" ? "Shared" : "Downloaded");
-    } catch (e) {
-      if (e.name !== "AbortError") {
+  /* Preview builds the PDF ahead of the tap. iOS only lets navigator.share() run
+     while the tap's user activation is live; awaiting the number allocation and the
+     jsPDF build first (as this used to) can lose it and fail with NotAllowedError.
+     So: build in the background when Preview opens (and again, debounced, if
+     anything on the PDF changes), keep the File in a ref, and on the tap call
+     share() first, synchronously, then commit the quote number. The build uses the
+     *next* number without taking it — opening Preview never burns one. */
+  const canShareFiles = useMemo(() => canSharePdfFiles(), []);
+  const pdfReady = useRef(null); // { file, number, quote, deps }
+  const previewBuilds = useRef(0);
+  const [pdfState, setPdfState] = useState("idle"); // idle | building | ready | failed
+  const [pdfRetry, setPdfRetry] = useState(0);
+  const [sharePending, setSharePending] = useState(false); // tapped before the file was ready
+  useEffect(() => {
+    if (mode !== "preview") {
+      pdfReady.current = null;
+      previewBuilds.current = 0;
+      setPdfState("idle");
+      setSharePending(false);
+      return;
+    }
+    const number = quote.quoteNumber || peekQuoteNumber(quoteNumberPrefix);
+    const deps = [brandName, liveCatalog, showKitValue, pdfRetry];
+    const prev = pdfReady.current;
+    // Freezing the number after a share changes the quote object but not the PDF.
+    if (prev && prev.number === number && prev.deps.every((d, i) => d === deps[i]) && Object.keys(quote).every(k => k === "quoteNumber" || quote[k] === prev.quote[k])) return;
+    pdfReady.current = null;
+    setPdfState("building");
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const file = await buildPdfFile({
+          ...quote,
+          quoteNumber: number
+        }, totals, brandName, liveCatalog, {
+          showKitValue
+        });
+        if (cancelled) return;
+        pdfReady.current = {
+          file,
+          number,
+          quote,
+          deps
+        };
+        setPdfState("ready");
+      } catch (e) {
+        if (cancelled) return;
+        console.error(e);
+        setPdfState("failed");
+      }
+    }, previewBuilds.current++ === 0 ? 30 : 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [mode, quote, brandName, liveCatalog, showKitValue, quoteNumberPrefix, pdfRetry]);
+
+  /* Runs inside the tap, with nothing awaited before share(). Returns false if
+     there's no current file to send. */
+  const shareReadyFile = () => {
+    const ready = pdfReady.current;
+    if (!ready) return false;
+    // The file carries the number that was next when it was built; if that's moved
+    // on, it needs rebuilding.
+    if (!quote.quoteNumber && peekQuoteNumber(quoteNumberPrefix) !== ready.number) {
+      setPdfRetry(n => n + 1);
+      return false;
+    }
+    if (navigator.canShare && navigator.canShare({
+      files: [ready.file]
+    })) {
+      let sharing;
+      try {
+        // Title only — some apps deliver a `text` field as a second message.
+        sharing = navigator.share({
+          files: [ready.file],
+          title: quote.jobName || "Quote"
+        });
+      } catch (e) {
         console.error(e);
         showToast("Share failed");
+        return true;
       }
-    } finally {
-      setDownloading(false);
+      sharing.then(() => showToast("Shared"), e => {
+        if (e && e.name === "AbortError") return; // share sheet closed
+        console.error(e);
+        showToast("Share failed");
+      });
+    } else {
+      downloadFile(ready.file);
+      showToast("Downloaded");
     }
+    // Now commit the number and freeze it on the quote.
+    if (!quote.quoteNumber) {
+      try {
+        update({
+          quoteNumber: allocateQuoteNumber(quoteNumberPrefix)
+        });
+      } catch (e) {}
+    }
+    return true;
+  };
+  const shareReadyRef = useRef(shareReadyFile);
+  shareReadyRef.current = shareReadyFile;
+  const handleSharePDF = () => {
+    if (shareReadyFile()) return;
+    // Not built yet (slow phone, or tapped straight away). Don't share after the
+    // wait — the tap's activation will be gone. Offer a fresh tap instead.
+    if (pdfState === "failed") setPdfRetry(n => n + 1);
+    setSharePending(true);
+    showToast("Preparing…");
+  };
+  useEffect(() => {
+    if (!sharePending) return;
+    if (pdfState === "ready") {
+      setSharePending(false);
+      showToast("PDF ready", {
+        action: {
+          label: "Share now",
+          onClick: () => shareReadyRef.current()
+        }
+      });
+    } else if (pdfState === "failed") {
+      setSharePending(false);
+      showToast("PDF failed — try again");
+    }
+  }, [sharePending, pdfState]);
+
+  /* Share a saved quote's PDF from the Open dialog without loading it. Same
+     build-then-tap pattern: the first tap builds and turns the icon into "Share",
+     the second tap shares. */
+  const [listShare, setListShare] = useState(null); // { id, status, file, number, hadNumber, title }
+  useEffect(() => {
+    if (!showLoadDialog) setListShare(null);
+  }, [showLoadDialog]);
+  const prepareListShare = async id => {
+    setListShare({
+      id,
+      status: "building"
+    });
+    try {
+      const r = await storage.get(SAVED_PREFIX + id);
+      if (!r || !r.value) throw new Error("Saved quote not found");
+      const q = mergeSaved(liveCatalog, JSON.parse(r.value));
+      const number = q.quoteNumber || peekQuoteNumber(quoteNumberPrefix);
+      const file = await buildPdfFile({
+        ...q,
+        quoteNumber: number
+      }, computeTotals(q, liveCatalog), brandName, liveCatalog, {
+        showKitValue
+      });
+      setListShare(cur => cur && cur.id === id ? {
+        id,
+        status: "ready",
+        file,
+        number,
+        hadNumber: !!q.quoteNumber,
+        title: q.jobName || "Quote"
+      } : cur);
+    } catch (e) {
+      console.error(e);
+      setListShare(null);
+      showToast("PDF failed — try again");
+    }
+  };
+  const sendListShare = () => {
+    const s = listShare;
+    if (!s || s.status !== "ready") return;
+    if (!s.hadNumber && peekQuoteNumber(quoteNumberPrefix) !== s.number) {
+      prepareListShare(s.id); // the next number moved on since the build
+      return;
+    }
+    if (canShareFiles) {
+      let sharing;
+      try {
+        sharing = navigator.share({
+          files: [s.file],
+          title: s.title
+        });
+      } catch (e) {
+        console.error(e);
+        showToast("Share failed");
+        return;
+      }
+      sharing.then(() => showToast("Shared"), e => {
+        if (e && e.name === "AbortError") return;
+        console.error(e);
+        showToast("Share failed");
+      });
+    } else {
+      downloadFile(s.file);
+      showToast("Downloaded");
+    }
+    if (!s.hadNumber) {
+      // Freeze the number on the saved quote (and on the open draft, if it's the same one).
+      try {
+        const number = allocateQuoteNumber(quoteNumberPrefix);
+        const raw = localStorage.getItem(SAVED_PREFIX + s.id);
+        if (raw) localStorage.setItem(SAVED_PREFIX + s.id, JSON.stringify({
+          ...JSON.parse(raw),
+          quoteNumber: number
+        }));
+        setQuote(q => q.savedId === s.id && !q.quoteNumber ? {
+          ...q,
+          quoteNumber: number
+        } : q);
+      } catch (e) {}
+    }
+    setListShare(null);
   };
   const openSettings = () => {
     setBrandInput(brandName);
@@ -4568,9 +4885,14 @@ function QuoteGenerator() {
   }, [savedList, recentIds]);
   // Rendered in both modes: the PDF/share buttons only exist in preview, so their
   // toasts ("Building PDF…", "PDF failed — try again") must show there too.
-  const toastEl = toast && /*#__PURE__*/React.createElement("div", {
-    className: "fixed top-20 left-1/2 -translate-x-1/2 bg-slate-900 text-blue-300 px-4 py-2 rounded-full text-sm font-medium shadow-xl z-50 toast-pos"
-  }, toast);
+  const toastTappable = toast && (toast.sticky || toast.action);
+  const toastEl = toast && /*#__PURE__*/React.createElement(toastTappable ? "button" : "div", {
+    className: `fixed top-20 left-1/2 -translate-x-1/2 bg-slate-900 text-blue-300 px-4 py-2 rounded-full text-sm font-medium shadow-xl z-50 toast-pos${toastTappable ? " toast-tap" : ""}`,
+    onClick: toastTappable ? tapToast : undefined,
+    role: "status"
+  }, toast.msg, toast.action && /*#__PURE__*/React.createElement("span", {
+    className: "toast-action"
+  }, toast.action.label));
   if (mode === "preview") {
     return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(PreviewView, {
       quote: quote,
@@ -4581,7 +4903,8 @@ function QuoteGenerator() {
       onBack: () => setMode("edit"),
       onDownload: handleDownloadPDF,
       onShare: handleSharePDF,
-      downloading: downloading
+      downloading: downloading,
+      sharePending: sharePending
     }), toastEl);
   }
   const overrideActive = quote.targetTotalOverride !== null && quote.targetTotalOverride !== undefined;
@@ -4795,7 +5118,8 @@ function QuoteGenerator() {
     value: quote.dateEnd,
     onChange: v => update({
       dateEnd: v
-    })
+    }),
+    error: endBeforeStart(quote) ? "End is before start" : null
   }), /*#__PURE__*/React.createElement("div", {
     className: "sched-days"
   }, /*#__PURE__*/React.createElement("div", {
@@ -5289,7 +5613,23 @@ function QuoteGenerator() {
   }, new Date(s.date).toLocaleString("en-GB", {
     dateStyle: "medium",
     timeStyle: "short"
-  }), " · ", money(s.total))), /*#__PURE__*/React.createElement("button", {
+  }), " · ", money(s.total))), listShare && listShare.id === s.id && listShare.status === "ready" ? /*#__PURE__*/React.createElement("button", {
+    onClick: sendListShare,
+    "aria-label": `${canShareFiles ? "Share" : "Download"} PDF of ${s.name}`,
+    className: "h-9 px-3 rounded-lg bg-blue-500 text-white text-sm font-semibold flex items-center gap-1.5 shrink-0"
+  }, /*#__PURE__*/React.createElement(canShareFiles ? ShareIcon : DownloadIcon, {
+    size: 14
+  }), canShareFiles ? "Share" : "Download") : /*#__PURE__*/React.createElement("button", {
+    onClick: () => prepareListShare(s.id),
+    disabled: !!listShare && listShare.id === s.id,
+    title: "Share PDF",
+    "aria-label": `Prepare PDF of ${s.name} to share`,
+    className: "p-2 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 tap-44"
+  }, listShare && listShare.id === s.id ? /*#__PURE__*/React.createElement(LoaderIcon, {
+    size: 16
+  }) : /*#__PURE__*/React.createElement(ShareIcon, {
+    size: 16
+  })), /*#__PURE__*/React.createElement("button", {
     onClick: () => duplicateSaved(s.id),
     title: "Duplicate",
     "aria-label": `Duplicate ${s.name}`,
@@ -5319,7 +5659,7 @@ function QuoteGenerator() {
     onKeyDown: e => e.key === "Enter" && saveSettings()
   }), /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500 mt-2"
-  }, "Appears in the header, on the PDF export, and in the file name. Saved on this device.")), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+  }, "Appears in the header and on the PDF export. Saved on this device.")), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     className: "text-[10px] uppercase tracking-[0.18em] text-slate-500 font-semibold mb-1.5"
   }, "Quote number prefix"), /*#__PURE__*/React.createElement("input", {
     value: prefixInput,
