@@ -1708,10 +1708,10 @@ const storage = {
       return null;
     }
   },
+  // Throws when the write fails (storage full, private mode) — callers must not
+  // report "Saved" for something that wasn't written.
   async set(key, value) {
-    try {
-      localStorage.setItem(key, value);
-    } catch (e) {}
+    localStorage.setItem(key, value);
   },
   async delete(key) {
     try {
@@ -1749,7 +1749,11 @@ const money = n => {
     maximumFractionDigits: 2
   });
 };
-const todayStr = () => new Date().toISOString().slice(0, 10);
+// Local date, not UTC: toISOString() gave yesterday's date just after midnight in summer.
+const todayStr = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 const slug = s => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "untitled";
 const itemId = (secKey, name) => `${secKey}-${slug(name)}`;
 const computeDaysFromRange = (start, end) => {
@@ -1762,7 +1766,8 @@ const computeDaysFromRange = (start, end) => {
 const dateFmt = d => {
   if (!d) return "";
   try {
-    return new Date(d).toLocaleDateString("en-GB", {
+    const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+    return (ymd ? new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3])) : new Date(d)).toLocaleDateString("en-GB", {
       day: "numeric",
       month: "long",
       year: "numeric"
@@ -1927,6 +1932,10 @@ function mergeSaved(catalog, saved) {
   };
 }
 
+/* What a quote says, for spotting unsaved changes. Leaves out bookkeeping (version,
+   savedId, quote number, quote date) and catalogue rows that aren't on the quote. */
+const quoteSig = q => JSON.stringify([q.jobName, q.dateStart, q.dateEnd, q.productionCompany, q.producer, Number(q.discountPct), q.targetTotalOverride, Number(q.deliveryPrice), q.deliveryNote, Number(q.gafferDays), Number(q.gafferRate), Number(q.vanDays), Number(q.vanRate), Number(q.consumablesEstimate), q.notes, !!q.defaultsOn, Object.values(q.items).filter(it => it.custom || Number(it.qty) > 0).map(it => JSON.stringify([it.section, it.name, Number(it.price), Number(it.days), Number(it.qty), !!it.custom, Number(it.value) || 0])).sort()]);
+
 /* Replacement value of one unit of a quote row. Catalogue items read it from the
    live catalogue by section and name (so saved quotes need no migration, and an
    edited value applies everywhere); custom items carry their own. */
@@ -1937,16 +1946,24 @@ const unitValue = (catalog, it) => {
   return Number(hit && hit.value) || 0;
 };
 
+const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+/* Consumables are a one-off, not a daily hire: their lines always use 1 day,
+   whatever `days` a row has stored (older quotes had "Apply N days" multiply them). */
+const isOneOff = (catalog, section) => !!(catalog && catalog[section] && catalog[section].excludeFromDiscount);
+const lineTotal = (catalog, it) => Number(it.price) * (isOneOff(catalog, it.section) ? 1 : Number(it.days)) * Number(it.qty);
+
 /* Totals for a quote against a catalogue. Pure, so the saved list can price a
-   quote without loading it. */
+   quote without loading it. The discount is rounded to pence once, and kit after
+   discount and the total are derived from the rounded figures, so the lines shown
+   always add up to the total. */
 function computeTotals(quote, catalog) {
   let discountable = 0,
     consumablesPicked = 0,
     kitValue = 0;
   const sectionSubtotals = {};
   Object.values(quote.items).forEach(it => {
-    const line = Number(it.price) * Number(it.days) * Number(it.qty);
-    const oneOff = !!(catalog[it.section] && catalog[it.section].excludeFromDiscount);
+    const oneOff = isOneOff(catalog, it.section);
+    const line = lineTotal(catalog, it);
     sectionSubtotals[it.section] = (sectionSubtotals[it.section] || 0) + line;
     if (oneOff) consumablesPicked += line;else discountable += line;
     // Kit value: per unit, never per day. Consumables are used up, not hired.
@@ -1958,15 +1975,18 @@ function computeTotals(quote, catalog) {
   const consumablesEst = Number(quote.consumablesEstimate) || 0;
   const services = gaffer + van + delivery;
   const nonDiscountable = consumablesPicked + consumablesEst + services;
-  let kitAfterDiscount, grandTotal, discountAmount, displayDiscountPct;
+  let kitAfterDiscount, grandTotal, discountAmount, displayDiscountPct, discountPctExact;
   let overrideWarning = false,
     overrideCritical = false;
   if (quote.targetTotalOverride !== null && quote.targetTotalOverride !== undefined) {
     const target = Number(quote.targetTotalOverride);
     grandTotal = target;
-    kitAfterDiscount = Math.max(0, target - nonDiscountable);
-    discountAmount = Math.max(0, discountable - kitAfterDiscount);
-    displayDiscountPct = discountable > 0 ? Math.round(discountAmount / discountable * 100) : 0;
+    kitAfterDiscount = round2(Math.max(0, target - nonDiscountable));
+    discountAmount = round2(Math.max(0, discountable - kitAfterDiscount));
+    // The exact percentage is what unlocking keeps, so the total doesn't move;
+    // it's shown to one decimal place.
+    discountPctExact = discountable > 0 ? discountAmount / discountable * 100 : 0;
+    displayDiscountPct = Math.round(discountPctExact * 10) / 10;
     // A locked total silently absorbs anything added afterwards. Flag it —
     // the Math.max(0, …) above hides the kit going free once services alone
     // meet the target.
@@ -1974,16 +1994,18 @@ function computeTotals(quote, catalog) {
     overrideCritical = target - nonDiscountable <= 0;
   } else {
     const pct = Math.max(0, Math.min(100, Number(quote.discountPct) || 0));
-    kitAfterDiscount = discountable * (1 - pct / 100);
-    discountAmount = discountable - kitAfterDiscount;
-    grandTotal = kitAfterDiscount + nonDiscountable;
-    displayDiscountPct = Math.round(pct);
+    discountAmount = round2(discountable * pct / 100);
+    kitAfterDiscount = round2(discountable - discountAmount);
+    grandTotal = round2(kitAfterDiscount + nonDiscountable);
+    discountPctExact = pct;
+    displayDiscountPct = Math.round(pct * 10) / 10;
   }
   return {
     discountable,
     kitAfterDiscount,
     discountAmount,
     displayDiscountPct,
+    discountPctExact,
     consumablesPicked,
     consumablesEst,
     gaffer,
@@ -2257,8 +2279,8 @@ async function buildPDF(quote, totals, brandName, catalog, opts = {}) {
     if (picked.length === 0) return;
     drawSectionHeader(sec.label, !!sec.excludeFromDiscount);
     picked.forEach(it => {
-      const line = Number(it.price) * Number(it.days) * Number(it.qty);
-      drawRow(it.name, money(it.price), it.days, it.qty, money(line));
+      // Consumables are a one-off: no days figure.
+      drawRow(it.name, money(it.price), sec.excludeFromDiscount ? null : it.days, it.qty, money(lineTotal(catalog, it)));
     });
     y += 5;
   });
@@ -2513,9 +2535,10 @@ function ItemRow({
   onChange,
   onDelete,
   highlight,
-  showValue
+  oneOff
 }) {
-  const line = Number(item.price) * Number(item.days) * Number(item.qty);
+  // oneOff (consumables): no days control, the line is price × qty, no kit value.
+  const line = Number(item.price) * (oneOff ? 1 : Number(item.days)) * Number(item.qty);
   const cls = highlight ? "bg-blue-50/60" : "";
   return /*#__PURE__*/React.createElement("div", {
     className: `px-4 py-3 grid grid-cols-12 gap-2 items-center hover:bg-slate-50/50 transition ${cls}`
@@ -2530,7 +2553,7 @@ function ItemRow({
   }) : /*#__PURE__*/React.createElement("div", {
     className: "text-sm font-medium truncate",
     title: item.name
-  }, item.name), item.custom && showValue && /*#__PURE__*/React.createElement(ValueChip, {
+  }, item.name), item.custom && !oneOff && /*#__PURE__*/React.createElement(ValueChip, {
     value: item.value || 0,
     onChange: v => onChange({
       value: v
@@ -2547,7 +2570,7 @@ function ItemRow({
     step: "0.01",
     value: item.price,
     onChange: e => onChange({
-      price: parseFloat(e.target.value) || 0
+      price: Math.max(0, parseFloat(e.target.value) || 0)
     }),
     className: "w-full px-2 py-1.5 bg-slate-50 rounded text-right tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-blue-400",
     style: {
@@ -2555,7 +2578,7 @@ function ItemRow({
     }
   })), /*#__PURE__*/React.createElement("div", {
     className: "col-span-4 sm:col-span-1"
-  }, /*#__PURE__*/React.createElement("input", {
+  }, !oneOff && /*#__PURE__*/React.createElement("input", {
     type: "number",
     inputMode: "numeric",
     onFocus: selectAll,
@@ -2563,7 +2586,7 @@ function ItemRow({
     step: "1",
     value: item.days,
     onChange: e => onChange({
-      days: parseInt(e.target.value) || 0
+      days: Math.max(0, parseInt(e.target.value) || 0)
     }),
     className: "w-full px-2 py-1.5 bg-slate-50 rounded text-center tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-blue-400",
     style: {
@@ -2676,7 +2699,7 @@ function ServiceRow({
     min: "0",
     step: "0.01",
     value: price,
-    onChange: e => onPrice(parseFloat(e.target.value) || 0),
+    onChange: e => onPrice(Math.max(0, parseFloat(e.target.value) || 0)),
     className: "w-full px-2 py-1.5 bg-slate-50 rounded text-right tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-blue-400",
     style: {
       fontFamily: "'JetBrains Mono', monospace"
@@ -2862,10 +2885,10 @@ function PhoneItemRow({
   onChange,
   onDelete,
   highlight,
-  showValue
+  oneOff
 }) {
   const ed = useInlineEditor();
-  const line = Number(item.price) * Number(item.days) * Number(item.qty);
+  const line = Number(item.price) * (oneOff ? 1 : Number(item.days)) * Number(item.qty);
   const idle = !(Number(item.qty) > 0);
   const days = Number(item.days);
   return /*#__PURE__*/React.createElement("div", {
@@ -2909,7 +2932,7 @@ function PhoneItemRow({
     step: "0.01",
     value: item.price,
     onChange: e => onChange({
-      price: parseFloat(e.target.value) || 0
+      price: Math.max(0, parseFloat(e.target.value) || 0)
     }),
     "aria-label": "Price per day",
     className: `${phoneInputCls} text-right`,
@@ -2917,7 +2940,7 @@ function PhoneItemRow({
       ...monoStyle,
       width: 84
     }
-  })), /*#__PURE__*/React.createElement("label", {
+  })), !oneOff && /*#__PURE__*/React.createElement("label", {
     className: "flex items-center gap-1"
   }, /*#__PURE__*/React.createElement("input", {
     type: "number",
@@ -2927,7 +2950,7 @@ function PhoneItemRow({
     step: "1",
     value: item.days,
     onChange: e => onChange({
-      days: parseInt(e.target.value) || 0
+      days: Math.max(0, parseInt(e.target.value) || 0)
     }),
     "aria-label": "Days",
     className: `${phoneInputCls} text-center`,
@@ -2943,7 +2966,7 @@ function PhoneItemRow({
     style: monoStyle
   }, /*#__PURE__*/React.createElement("span", {
     className: "truncate"
-  }, money(item.price), " \xD7 ", days, " day", days !== 1 ? "s" : ""), /*#__PURE__*/React.createElement(EditIcon, {
+  }, money(item.price), oneOff ? " each" : ` \xD7 ${days} day${days !== 1 ? "s" : ""}`), /*#__PURE__*/React.createElement(EditIcon, {
     size: 12,
     className: "text-slate-400 shrink-0"
   })), /*#__PURE__*/React.createElement(PhoneStepper, {
@@ -2952,7 +2975,7 @@ function PhoneItemRow({
       qty: v
     }),
     label: "quantity"
-  })), item.custom && showValue && /*#__PURE__*/React.createElement(ValueChip, {
+  })), item.custom && !oneOff && /*#__PURE__*/React.createElement(ValueChip, {
     value: item.value || 0,
     onChange: v => onChange({
       value: v
@@ -3006,7 +3029,7 @@ function PhoneServiceRow({
     min: "0",
     step: "0.01",
     value: price,
-    onChange: e => onPrice(parseFloat(e.target.value) || 0),
+    onChange: e => onPrice(Math.max(0, parseFloat(e.target.value) || 0)),
     "aria-label": `${name} per day`,
     className: `${phoneInputCls} text-right`,
     style: {
@@ -3679,8 +3702,8 @@ function PreviewView({
   }, picked.map(([id, it]) => /*#__PURE__*/React.createElement(PreviewLine, {
     key: id,
     name: it.name,
-    total: Number(it.price) * Number(it.days) * Number(it.qty),
-    detail: `${money(it.price)} \xD7 ${daysLabel(it.days)} \xD7 ${it.qty}`
+    total: lineTotal(catalog, it),
+    detail: sec.excludeFromDiscount ? `${money(it.price)} \xD7 ${it.qty}` : `${money(it.price)} \xD7 ${daysLabel(it.days)} \xD7 ${it.qty}`
   }))) : /*#__PURE__*/React.createElement("table", {
     className: "w-full text-sm"
   }, /*#__PURE__*/React.createElement("thead", null, /*#__PURE__*/React.createElement("tr", {
@@ -3710,7 +3733,7 @@ function PreviewView({
     style: {
       fontFamily: "'JetBrains Mono', monospace"
     }
-  }, it.days), /*#__PURE__*/React.createElement("td", {
+  }, sec.excludeFromDiscount ? "" : it.days), /*#__PURE__*/React.createElement("td", {
     className: "text-center tabular-nums",
     style: {
       fontFamily: "'JetBrains Mono', monospace"
@@ -3720,7 +3743,7 @@ function PreviewView({
     style: {
       fontFamily: "'JetBrains Mono', monospace"
     }
-  }, money(Number(it.price) * Number(it.days) * Number(it.qty))))))))), hasServices && /*#__PURE__*/React.createElement("div", {
+  }, money(lineTotal(catalog, it))))))))), hasServices && /*#__PURE__*/React.createElement("div", {
     className: "mb-6"
   }, /*#__PURE__*/React.createElement("div", {
     className: "flex items-baseline justify-between mb-2 pb-1 border-b border-slate-200"
@@ -3952,21 +3975,53 @@ function QuoteGenerator() {
   const [activeSection, setActiveSection] = useState(null);
   const saveDebounce = useRef(null);
 
+  /* "Unsaved changes" = the quote differs from what was last saved, loaded or
+     started. cleanSig is that baseline; New, Open and Duplicate confirm before
+     replacing a quote that's moved on from it. */
+  const cleanSig = useRef(null);
+  const markClean = q => {
+    cleanSig.current = quoteSig(q);
+  };
+  const draftLoaded = useRef(false); // the stored draft has been read (don't overwrite it before then)
+
   /* Load everything on mount */
   useEffect(() => {
     (async () => {
+      // Catalogue edits first: the draft has to be merged against the live
+      // catalogue, or items removed in the catalogue editor come back on every launch.
+      let cat = CATALOG_DEFAULT;
+      let hasOverrides = false;
       try {
         const r = await storage.get(CATALOG_OVERRIDES_KEY);
-        if (r && r.value) setCatalogOverrides(JSON.parse(r.value));
+        if (r && r.value) {
+          const overrides = JSON.parse(r.value);
+          setCatalogOverrides(overrides);
+          cat = applyOverrides(CATALOG_DEFAULT, overrides);
+          hasOverrides = true;
+        }
       } catch (e) {}
+      let opened = null;
       try {
         const r = await storage.get(STORAGE_KEY);
         if (r && r.value) {
           const draft = JSON.parse(r.value);
-          setQuote(mergeSaved(CATALOG_DEFAULT, draft));
+          opened = mergeSaved(cat, draft);
+          setQuote(opened);
           collapseCardsFor(draft);
         }
       } catch (e) {}
+      if (!opened && hasOverrides) setQuote(emptyQuote(cat, true));
+      // Baseline for "unsaved changes": the saved quote this draft came from, if
+      // there is one; otherwise a fresh quote.
+      let baseline = emptyQuote(cat, true);
+      if (opened && opened.savedId) {
+        try {
+          const r = await storage.get(SAVED_PREFIX + opened.savedId);
+          if (r && r.value) baseline = mergeSaved(cat, JSON.parse(r.value));
+        } catch (e) {}
+      }
+      markClean(baseline);
+      draftLoaded.current = true;
       try {
         const r = await storage.get(SAVED_INDEX_KEY);
         if (r && r.value) setSavedList(JSON.parse(r.value));
@@ -4000,6 +4055,28 @@ function QuoteGenerator() {
     }, 600);
     return () => clearTimeout(saveDebounce.current);
   }, [quote]);
+
+  /* Swiping the app away within the 600ms debounce used to lose the last edits:
+     write the draft straight away when the page is hidden or unloaded. */
+  const quoteRef = useRef(quote);
+  quoteRef.current = quote;
+  useEffect(() => {
+    const flush = () => {
+      if (!draftLoaded.current) return;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(quoteRef.current));
+      } catch (e) {}
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
 
   /* Auto-update globalDays from date range */
   useEffect(() => {
@@ -4125,7 +4202,7 @@ function QuoteGenerator() {
           name: "New item",
           price: 0,
           value: 0,
-          days: globalDays || 1,
+          days: isOneOff(liveCatalog, section) ? 1 : globalDays || 1,
           qty: 1,
           custom: true
         }
@@ -4139,7 +4216,7 @@ function QuoteGenerator() {
       Object.entries(q.items).forEach(([id, it]) => {
         next[id] = {
           ...it,
-          days: d
+          days: isOneOff(liveCatalog, it.section) ? 1 : d // consumables are a one-off
         };
       });
       return {
@@ -4191,7 +4268,9 @@ function QuoteGenerator() {
         const defaultQty = catalogItem?.default || 0;
         next[id] = {
           ...it,
-          qty: turningOn ? defaultQty : 0
+          // On: only items still at 0 take their default — anything already
+          // picked keeps its quantity. Off: everything from the catalogue to 0.
+          qty: turningOn ? Number(it.qty) > 0 ? it.qty : defaultQty : 0
         };
       });
       return {
@@ -4217,7 +4296,7 @@ function QuoteGenerator() {
     if (quote.targetTotalOverride === null || quote.targetTotalOverride === undefined) return;
     update({
       targetTotalOverride: null,
-      discountPct: totals.displayDiscountPct
+      discountPct: totals.discountPctExact
     });
     showToast("Total override cleared");
   };
@@ -4226,7 +4305,7 @@ function QuoteGenerator() {
     if (quote.targetTotalOverride !== null && quote.targetTotalOverride !== undefined) {
       update({
         targetTotalOverride: null,
-        discountPct: totals.displayDiscountPct
+        discountPct: totals.discountPctExact
       });
     }
   };
@@ -4276,11 +4355,23 @@ function QuoteGenerator() {
     const overwrite = !asNew && !!linkedEntry;
     const id = overwrite ? linkedEntry.id : `${slug(name)}-${Date.now().toString(36)}`;
     try {
+      // "Save as new" makes a quote in its own right, so it gets its own number
+      // rather than sharing the original's.
+      const base = asNew && linkedEntry ? {
+        ...quote,
+        quoteNumber: null
+      } : quote;
+      const number = base.quoteNumber || peekQuoteNumber(quoteNumberPrefix);
       const q = {
-        ...(await withQuoteNumber()),
+        ...base,
+        quoteNumber: number,
         savedId: id
       };
+      // The quote first, then the index: if the quote can't be written (storage
+      // full) this throws, and the list never points at a quote that isn't there.
       await storage.set(SAVED_PREFIX + id, JSON.stringify(q));
+      // Only now take the number, so a failed save doesn't use one up.
+      if (!base.quoteNumber) allocateQuoteNumber(quoteNumberPrefix);
       const entry = {
         id,
         name,
@@ -4292,17 +4383,41 @@ function QuoteGenerator() {
       await storage.set(SAVED_INDEX_KEY, JSON.stringify(next));
       setSavedList(next);
       update({
-        savedId: id
+        savedId: id,
+        quoteNumber: number
       });
+      markClean(q);
       await pushRecent(id);
       setShowSaveDialog(false);
       setSaveName("");
       showToast(overwrite ? `Updated "${name}"` : `Saved "${name}"`);
     } catch (e) {
-      showToast("Save failed");
+      console.error(e);
+      showToast("Save failed — storage full?");
     }
   };
-  const loadSaved = async id => {
+  /* New, Open and Duplicate all replace the quote on screen: confirm first if it
+     has unsaved changes. */
+  const isDirty = () => cleanSig.current !== null && quoteSig(quote) !== cleanSig.current;
+  const confirmDiscard = (body, confirmLabel, action) => {
+    if (!isDirty()) {
+      action();
+      return;
+    }
+    setConfirm({
+      title: "Discard unsaved changes?",
+      body,
+      confirmLabel,
+      danger: true,
+      onConfirm: () => {
+        setConfirm(null);
+        action();
+      }
+    });
+  };
+  const loadSaved = id => confirmDiscard("Opening this quote replaces the one on screen, and its unsaved changes will be lost. Saved quotes are not affected.", "Discard and open", () => doLoadSaved(id));
+  const duplicateSaved = id => confirmDiscard("The copy opens in place of the quote on screen, and its unsaved changes will be lost. Saved quotes are not affected.", "Discard and duplicate", () => doDuplicateSaved(id));
+  const doLoadSaved = async id => {
     try {
       const r = await storage.get(SAVED_PREFIX + id);
       if (r && r.value) {
@@ -4311,6 +4426,7 @@ function QuoteGenerator() {
           savedId: id
         });
         setQuote(loaded);
+        markClean(loaded);
         resetDiscountUi(loaded);
         collapseCardsFor(loaded);
         setShowLoadDialog(false);
@@ -4321,7 +4437,7 @@ function QuoteGenerator() {
       showToast("Load failed");
     }
   };
-  const duplicateSaved = async id => {
+  const doDuplicateSaved = async id => {
     try {
       const r = await storage.get(SAVED_PREFIX + id);
       if (!r || !r.value) return;
@@ -4353,6 +4469,7 @@ function QuoteGenerator() {
       // Open the duplicate immediately
       const opened = mergeSaved(liveCatalog, dupQuote);
       setQuote(opened);
+      markClean(opened);
       resetDiscountUi(opened);
       collapseCardsFor(opened);
       await pushRecent(newId);
@@ -4391,40 +4508,17 @@ function QuoteGenerator() {
   };
 
   /* New quote — confirm if there's content */
-  const newQuote = () => {
-    // What a fresh quote would hold for this item (mirrors buildItems).
-    const freshQty = it => {
-      if (!quote.defaultsOn) return 0;
-      const cat = liveCatalog[it.section]?.items.find(c => c.name === it.name);
-      return Number(cat && cat.default) || 0;
-    };
-    const dirty = quote.jobName || quote.productionCompany || quote.producer || Object.values(quote.items).some(it => it.custom || Number(it.qty) !== freshQty(it));
-    if (dirty) {
-      setConfirm({
-        title: "Start a new quote?",
-        body: "Any unsaved changes to the current quote will be lost. Saved quotes are not affected.",
-        confirmLabel: "New quote",
-        onConfirm: () => {
-          setQuote(emptyQuote(liveCatalog, true));
-          setTargetTotalInput("");
-          setGlobalDays(1);
-          setDiscountEditMode("percent");
-          setItemSearch("");
-          collapseCardsFor(null);
-          setConfirm(null);
-          showToast("New quote started");
-        }
-      });
-    } else {
-      setQuote(emptyQuote(liveCatalog, true));
-      setTargetTotalInput("");
-      setGlobalDays(1);
-      setDiscountEditMode("percent");
-      setItemSearch("");
-      collapseCardsFor(null);
-      showToast("New quote started");
-    }
-  };
+  const newQuote = () => confirmDiscard("Starting a new quote clears the one on screen, and its unsaved changes will be lost. Saved quotes are not affected.", "Discard and start new", () => {
+    const fresh = emptyQuote(liveCatalog, true);
+    setQuote(fresh);
+    markClean(fresh);
+    setTargetTotalInput("");
+    setGlobalDays(1);
+    setDiscountEditMode("percent");
+    setItemSearch("");
+    collapseCardsFor(null);
+    showToast("New quote started");
+  });
   const handleDownloadPDF = async () => {
     if (downloading) return;
     setDownloading(true);
@@ -4662,22 +4756,28 @@ function QuoteGenerator() {
     setBrandName(name);
     const prefix = (prefixInput || "").trim() || DEFAULT_QUOTE_PREFIX;
     setQuoteNumberPrefix(prefix);
+    let failed = false;
     try {
       await storage.set(BRAND_KEY, name);
       await storage.set(QUOTE_PREFIX_KEY, prefix);
       await storage.set(SHOW_KIT_VALUE_KEY, kitValueInput ? "1" : "0");
-    } catch (e) {}
+    } catch (e) {
+      failed = true;
+    }
     setShowKitValue(kitValueInput);
     setShowSettingsDialog(false);
-    showToast("Settings updated");
+    showToast(failed ? "Couldn't save settings — storage full?" : "Settings updated");
   };
   const saveCatalog = async newOverrides => {
     setCatalogOverrides(newOverrides);
+    let failed = false;
     try {
       await storage.set(CATALOG_OVERRIDES_KEY, JSON.stringify(newOverrides));
-    } catch (e) {}
+    } catch (e) {
+      failed = true;
+    }
     setShowCatalogEditor(false);
-    showToast("Catalog updated");
+    showToast(failed ? "Couldn't save the catalog — storage full?" : "Catalog updated");
   };
   const sectionPicked = secKey => Object.values(quote.items).filter(it => it.section === secKey && Number(it.qty) > 0).length;
   const sectionSubtotal = secKey => totals.sectionSubtotals[secKey] || 0;
@@ -5250,7 +5350,7 @@ function QuoteGenerator() {
       onChange: patch => updateItem(id, patch),
       onDelete: it.custom ? () => deleteItem(id) : null,
       highlight: searchActive && matchesSearch(it),
-      showValue: !isConsumable
+      oneOff: isConsumable
     })), !searchActive && /*#__PURE__*/React.createElement("div", {
       className: "px-4 py-3 border-t border-slate-100 prow"
     }, /*#__PURE__*/React.createElement("button", {
@@ -5328,7 +5428,7 @@ function QuoteGenerator() {
     },
     value: quote.deliveryPrice,
     onChange: e => update({
-      deliveryPrice: parseFloat(e.target.value) || 0
+      deliveryPrice: Math.max(0, parseFloat(e.target.value) || 0)
     })
   })))))), /*#__PURE__*/React.createElement("section", {
     className: "bg-white rounded-2xl shadow-sm border border-slate-200/70 overflow-hidden"
@@ -5361,7 +5461,7 @@ function QuoteGenerator() {
     },
     value: quote.consumablesEstimate,
     onChange: e => update({
-      consumablesEstimate: parseFloat(e.target.value) || 0
+      consumablesEstimate: Math.max(0, parseFloat(e.target.value) || 0)
     })
   })))), /*#__PURE__*/React.createElement("section", {
     className: "bg-white rounded-2xl shadow-sm border border-slate-200/70 overflow-hidden"
@@ -5441,10 +5541,10 @@ function QuoteGenerator() {
     onFocus: selectAll,
     min: "0",
     max: "100",
-    step: "1",
-    value: quote.discountPct,
+    step: "0.1",
+    value: Math.round(Number(quote.discountPct) * 10) / 10,
     onChange: e => update({
-      discountPct: Math.max(0, Math.min(100, parseInt(e.target.value) || 0))
+      discountPct: Math.max(0, Math.min(100, parseFloat(e.target.value) || 0))
     }),
     className: "w-14 py-2 bg-transparent text-right tabular-nums focus:outline-none",
     style: {
