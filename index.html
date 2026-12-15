@@ -1397,7 +1397,7 @@ const CATALOG_DEFAULT = {
     }, {
       name: "CERISE 2U CRMX KIT w/ iPad Pro & Blackout",
       price: 200,
-      value: 3565
+      value: 3865
     }, {
       name: "DEDO EFLECT KIT",
       price: 90,
@@ -1602,7 +1602,7 @@ const CATALOG_DEFAULT = {
     }, {
       name: "8x8 HALO FROST",
       price: 26,
-      value: 330
+      value: 220
     }, {
       name: "8x8 CHINA SILK",
       price: 25,
@@ -2312,10 +2312,13 @@ async function buildPDF(quote, totals, brandName, catalog, opts = {}) {
     mB = 15;
   const contentW = pageW - mL - mR;
   const COL_ITEM = mL;
-  const COL_PRICE = pageW - mR - 55;
-  const COL_DAYS = pageW - mR - 35;
-  const COL_QTY = pageW - mR - 20;
+  // The number columns are only as wide as their content, which leaves the item
+  // name 112mm; a longer name wraps onto further lines inside its row.
+  const COL_PRICE = pageW - mR - 47;
+  const COL_DAYS = pageW - mR - 37;
+  const COL_QTY = pageW - mR - 27;
   const COL_TOTAL = pageW - mR;
+  const ITEM_W = 112;
   const BLUE = [37, 99, 235],
     BLUE_DARK = [29, 78, 216];
   const DARK = [15, 23, 42],
@@ -2438,7 +2441,7 @@ async function buildPDF(quote, totals, brandName, catalog, opts = {}) {
     text("TOTAL", COL_TOTAL, y, {
       align: "right"
     });
-    y += 3;
+    y += 5;
     openSection = {
       label,
       noDiscount
@@ -2446,7 +2449,7 @@ async function buildPDF(quote, totals, brandName, catalog, opts = {}) {
   };
   const drawRow = (name, price, days, qty, total) => {
     setText(9, "normal", DARK);
-    const nameLines = doc.splitTextToSize(pdfSafe(name), 95);
+    const nameLines = doc.splitTextToSize(pdfSafe(name).replace(/\s*\n\s*/g, " "), ITEM_W);
     const rowH = Math.max(5, nameLines.length * 4 + 1);
     if (y + rowH > pageH - mB) {
       doc.addPage();
@@ -3625,7 +3628,7 @@ function CatalogEditor({
   const removeCount = (draft.removals || []).length;
   const totalChanges = editCount + valueCount + addCount + removeCount;
   return /*#__PURE__*/React.createElement(Modal, {
-    title: "Catalog editor",
+    title: "Catalogue editor",
     onClose: onClose,
     wide: true
   }, /*#__PURE__*/React.createElement("div", {
@@ -3806,7 +3809,7 @@ function CatalogEditor({
     }), " Add item to ", sec.label)));
   }), /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500 leading-relaxed"
-  }, "Catalog edits apply to ", /*#__PURE__*/React.createElement("em", null, "new"), " items added to a quote. Items already added to an existing quote keep their per-quote price unless you re-add them. Value is the replacement value of one unit, inc VAT; it feeds the kit value on every quote straight away. Saved on this device.")), /*#__PURE__*/React.createElement("div", {
+  }, "Catalogue edits apply to ", /*#__PURE__*/React.createElement("em", null, "new"), " items added to a quote. Items already added to an existing quote keep their per-quote price unless you re-add them. Value is the replacement value of one unit, inc VAT; it feeds the kit value on every quote straight away. Saved on this device.")), /*#__PURE__*/React.createElement("div", {
     className: "flex justify-end gap-2 mt-5 pt-4 border-t border-slate-100 sticky bottom-0 bg-white"
   }, /*#__PURE__*/React.createElement("button", {
     onClick: onClose,
@@ -3815,7 +3818,7 @@ function CatalogEditor({
     onClick: () => onSave(draft),
     className: "px-4 py-2 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800"
   }, "Save changes")), confirmReset && /*#__PURE__*/React.createElement(ConfirmDialog, {
-    title: "Reset catalog to defaults?",
+    title: "Reset catalogue to defaults?",
     body: "All your price edits, added items, and removals will be reverted. Quotes already saved are unaffected.",
     confirmLabel: "Reset",
     danger: true,
@@ -4672,7 +4675,7 @@ function QuoteGenerator() {
         defaultsOn: turningOn
       };
     });
-    showToast(turningOn ? "Defaults loaded" : "Catalog items cleared");
+    showToast(turningOn ? "Defaults loaded" : "Catalogue items cleared");
   };
 
   /* Totals — same logic as before */
@@ -5317,7 +5320,7 @@ function QuoteGenerator() {
       failed = true;
     }
     setShowCatalogEditor(false);
-    showToast(failed ? "Couldn't save the catalog — storage full?" : "Catalog updated");
+    showToast(failed ? "Couldn't save the catalogue — storage full?" : "Catalogue updated");
   };
   const sectionPicked = secKey => (sectionEntries[secKey] || NO_ENTRIES).filter(([_, it]) => Number(it.qty) > 0).length;
   const searchActive = !!searchTerm;
@@ -6279,7 +6282,7 @@ function QuoteGenerator() {
     className: "w-full text-left px-4 py-3 bg-slate-50 hover:bg-slate-100 rounded-lg transition flex items-center justify-between"
   }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     className: "font-semibold text-sm"
-  }, "Catalog editor"), /*#__PURE__*/React.createElement("div", {
+  }, "Catalogue editor"), /*#__PURE__*/React.createElement("div", {
     className: "text-xs text-slate-500"
   }, "Edit master prices, add or remove items.")), /*#__PURE__*/React.createElement(ChevRightIcon, {
     size: 16,
