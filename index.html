@@ -790,6 +790,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     .toast-action { color: #fff; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
     /* Settings → Backup: "Last backup" line when there isn't a recent one. */
     .backup-warn { color: #b45309; }
+    /* Settings → "Last error: …": long messages wrap rather than widen the sheet. */
+    .last-error { color: #64748b; font-family: 'JetBrains Mono', ui-monospace, monospace; overflow-wrap: anywhere; }
     /* "Picked only" toggle beside the kit search box. */
     .picked-toggle { flex-shrink: 0; white-space: nowrap; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; background: #fff; color: #475569; border: 1px solid #cbd5e1; }
     .picked-toggle.picked-on { background: #3b82f6; border-color: #3b82f6; color: #fff; }
@@ -882,11 +884,31 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     (function () {
       var firstError = null;
       function capture(msg) { if (!firstError && msg) firstError = String(msg); }
+      // Every runtime error and unhandled promise rejection, not just startup ones:
+      // the most recent is kept in memory and in alq:lastError (message, time,
+      // version) and shown in Settings, so there's something to send when "it
+      // went weird on set".
+      function record(msg, where) {
+        if (!msg) return;
+        msg = String(msg);
+        if (/ResizeObserver loop/.test(msg)) return; // harmless browser noise
+        var version = "unknown";
+        try { if (typeof APP_VERSION !== "undefined") version = APP_VERSION; } catch (x) {}
+        var entry = { message: msg.slice(0, 500) + (where ? " (" + where + ")" : ""), time: new Date().toISOString(), version: version };
+        window.__alqLastError = entry;
+        try { localStorage.setItem("alq:lastError", JSON.stringify(entry)); } catch (x) {}
+        try { window.dispatchEvent(new CustomEvent("alq:error")); } catch (x) {}
+      }
       window.addEventListener("error", function (e) {
-        capture((e && e.message) || (e && e.error && e.error.message));
+        var msg = (e && e.message) || (e && e.error && e.error.message);
+        capture(msg);
+        var file = e && e.filename ? String(e.filename).split("/").pop().split("?")[0] : "";
+        record(msg, file ? file + ":" + (e.lineno || 0) : "");
       });
       window.addEventListener("unhandledrejection", function (e) {
-        capture(e && e.reason && (e.reason.message || e.reason));
+        var msg = e && e.reason && (e.reason.message || e.reason);
+        capture(msg);
+        record(msg ? "Unhandled: " + msg : "Unhandled promise rejection", "");
       });
       function checkMount() {
         var root = document.getElementById("root");
@@ -909,6 +931,11 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 
   <script>
 /* App — pre-compiled from JSX (React.createElement, classic runtime) */
+/* Version stamp shown at the bottom of Settings. Bump BOTH with every push to
+   main (see CLAUDE.md): YYYY-MM-DD.N, N counting pushes that day from 1. It's how
+   you tell on the phone whether an update has landed. */
+const APP_VERSION = "2026-12-15.1";
+const APP_UPDATED = "2026-12-15";
 function _extends() { return _extends = Object.assign ? Object.assign.bind() : function (n) { for (var e = 1; e < arguments.length; e++) { var t = arguments[e]; for (var r in t) ({}).hasOwnProperty.call(t, r) && (n[r] = t[r]); } return n; }, _extends.apply(null, arguments); }
 const {
   useState,
@@ -5306,10 +5333,56 @@ function QuoteGenerator() {
     }
     setListShare(null);
   };
+  /* Last error (recorded by the failsafe script at the top of <body>). */
+  const LAST_ERROR_KEY = "alq:lastError";
+  const readLastError = () => {
+    try {
+      const e = window.__alqLastError || JSON.parse(localStorage.getItem(LAST_ERROR_KEY) || "null");
+      return e && e.message ? e : null;
+    } catch (x) {
+      return null;
+    }
+  };
+  const [lastError, setLastError] = useState(null);
+  useEffect(() => {
+    const refresh = () => setLastError(readLastError());
+    window.addEventListener("alq:error", refresh);
+    return () => window.removeEventListener("alq:error", refresh);
+  }, []);
+  const lastErrorText = e => `${e.message}\n${new Date(e.time).toLocaleString("en-GB")}\nVersion ${e.version}`;
+  const copyLastError = () => {
+    if (!lastError) return;
+    const text = lastErrorText(lastError);
+    const fallback = () => {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        showToast(ok ? "Copied" : "Couldn't copy");
+      } catch (x) {
+        showToast("Couldn't copy");
+      }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => showToast("Copied"), fallback);else fallback();
+  };
+  const clearLastError = () => {
+    window.__alqLastError = null;
+    try {
+      localStorage.removeItem(LAST_ERROR_KEY);
+    } catch (x) {}
+    setLastError(null);
+  };
   const openSettings = () => {
     setBrandInput(brandName);
     setPrefixInput(quoteNumberPrefix);
     setKitValueInput(showKitValue);
+    setLastError(readLastError());
     setShowSettingsDialog(true);
   };
   const saveSettings = async () => {
@@ -6520,7 +6593,28 @@ function QuoteGenerator() {
   }), /*#__PURE__*/React.createElement("div", {
     className: `text-xs mt-2 ${backupStale ? "backup-warn" : "text-slate-500"}`,
     "data-last-backup": true
-  }, "Last backup: ", lastBackupAt ? shortDate(lastBackupAt) : "never", lastBackupAt && backupStale ? ` — more than ${BACKUP_STALE_DAYS} days ago` : ""))), /*#__PURE__*/React.createElement("div", {
+  }, "Last backup: ", lastBackupAt ? shortDate(lastBackupAt) : "never", lastBackupAt && backupStale ? ` — more than ${BACKUP_STALE_DAYS} days ago` : "")), /*#__PURE__*/React.createElement("div", {
+    className: "border-t border-slate-100 pt-4 text-xs text-slate-400",
+    "data-version": true
+  }, /*#__PURE__*/React.createElement("div", null, "Version ", APP_VERSION, " · updated ", shortDate(APP_UPDATED + "T12:00:00")), lastError && /*#__PURE__*/React.createElement("div", {
+    className: "mt-2",
+    "data-last-error": true
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "last-error"
+  }, "Last error: ", lastError.message), /*#__PURE__*/React.createElement("div", {
+    className: "mt-0.5"
+  }, new Date(lastError.time).toLocaleString("en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short"
+  }), " · version ", lastError.version), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2 mt-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: copyLastError,
+    className: "px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
+  }, "Copy"), /*#__PURE__*/React.createElement("button", {
+    onClick: clearLastError,
+    className: "px-3 py-1.5 rounded-lg text-slate-500 hover:bg-slate-100 font-semibold"
+  }, "Clear"))))), /*#__PURE__*/React.createElement("div", {
     className: "flex justify-end gap-2 mt-5"
   }, /*#__PURE__*/React.createElement("button", {
     onClick: () => setShowSettingsDialog(false),

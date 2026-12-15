@@ -15,8 +15,11 @@ bundler, no framework scaffolding.
   single `index.html` served from GitHub Pages. The lone exception is the service worker
   (`sw.js`) in the repo root — a service worker *must* be a separate same-origin script
   (it can't be inlined into the HTML or loaded from a blob URL), so offline support is
-  impossible without it. That's the only file allowed outside `index.html`; the rule holds
-  for everything else.
+  impossible without it. That's the only file the app uses outside `index.html`; the rule
+  holds for everything else.
+- **The one other file allowed is `tests/check.mjs`** — a dev-only check script, run with
+  Node on your machine. The app never loads it and must never depend on it. It exists so
+  totals, merging and backup rules can be checked without a phone.
 - **Never add a build step.** No Vite, no Webpack, no JSX transpilation at build time.
   The React inside is already compiled to `React.createElement(...)` calls — match that
   style when adding components. Do not introduce raw JSX.
@@ -101,12 +104,19 @@ a syntax error in `index.html` is a white screen on set, with no console to chec
 
 1. Say what you're changing and where before touching the file.
 2. Prefer the smallest possible diff. This file is ~6,000 lines; don't reformat it.
-3. After any edit, sanity-check the script parses (e.g. `node --check` won't work on
-   HTML — extract the script blocks, including the `text/plain` jsPDF one, or open the
-   file in a browser and check the console).
+3. After any edit, run **`node tests/check.mjs`**. It parses every script block (including
+   the `text/plain` jsPDF one) and checks the pure logic: totals, `mergeSaved`,
+   `applyOverrides`, kit value, `pdfSafe()`, file names and the backup merge rules. It
+   exits non-zero on any failure. **Run it before every push.** Add a check when you
+   change one of those.
 4. Check layout changes at **390px** and **375px** (iPhone) and **1024px** (iPad). Phone-only layout lives
    behind `useIsPhone()` and the phone media query in the app's own `<style>` block; the
    iPad layout (≥640px, Tailwind's `sm:`) must not change. The inlined Tailwind build only
    contains classes that were already in use, so write a small named rule in `<style>`
    rather than a Tailwind utility that won't exist.
-5. Commit messages: short, imperative, lowercase. e.g. `add caligri air tube to modifiers`.
+5. **Bump the version with every push to `main`.** `APP_VERSION` and `APP_UPDATED` sit at
+   the top of the app script: `APP_VERSION = "YYYY-MM-DD.N"` (N counts pushes that day,
+   from 1) and `APP_UPDATED = "YYYY-MM-DD"`, the same date. Settings shows them at the
+   bottom, which is how anyone can tell on the phone whether an update has landed.
+   `tests/check.mjs` fails if the two don't match.
+6. Commit messages: short, imperative, lowercase. e.g. `add caligri air tube to modifiers`.
