@@ -37,8 +37,8 @@ sectionKey: {
   label: "Human readable",
   excludeFromDiscount: true,   // optional — consumables only
   items: [
-    { name: "ITEM NAME IN CAPS", price: 24, default: 2 }, // `default` = qty pre-filled
-    { name: "PINNED ITEM", price: 125, pinned: true }     // optional — listed first
+    { name: "ITEM NAME IN CAPS", price: 24, value: 310, default: 2 }, // `default` = qty pre-filled
+    { name: "PINNED ITEM", price: 125, value: 2650, pinned: true }    // optional — listed first
   ]
 }
 ```
@@ -53,11 +53,15 @@ Conventions:
   first in source order (e.g. the CRLS 100 units at the top of Effects). Whenever
   catalogue edits exist, `applyOverrides()` re-sorts by price at runtime, pinned first —
   so keep the source in the same order.
+- `value` is the replacement value of **one unit** in £, inc VAT. Every item has one
+  except `consumables` (used up, not hired). The quote's kit value is Σ value × qty —
+  never × days — looked up from the live catalogue by section and name, so it isn't
+  stored on saved quotes.
 - `default` is the quantity pre-filled on a fresh quote. Omit it for items that aren't
   standard on a truck.
 - Adding an item to `CATALOG_DEFAULT` is safe with existing saved quotes: user-side
   catalogue edits live separately in `alq:catalogOverrides` and merge on top via
-  `applyOverrides()` (`priceEdits` / `additions` / `removals`).
+  `applyOverrides()` (`priceEdits` / `valueEdits` / `additions` / `removals`).
 - Removing or moving an item is safe too. When a quote opens, `mergeSaved()` carries a
   moved item's line to its new section, and drops a removed item unless it's actually on
   the quote (qty > 0) — every quote stores every catalogue item, so the qty-0 rows are

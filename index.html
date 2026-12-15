@@ -762,6 +762,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     }
     .guard-rail-warn { background: rgba(245, 158, 11, 0.14); color: #fcd34d; }
     .guard-rail-crit { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+    /* Kit value (replacement value for insurance): boxed and left-aligned on the
+       preview so it reads as a note, never as a line of the total. */
+    .kit-value-box { margin-top: 24px; max-width: 24rem; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; }
+    .value-chip { min-height: 28px; }
     /* Phone layout — below Tailwind's sm breakpoint, the same query as useIsPhone().
        Everything is scoped here so the iPad (>= 640px) layout is untouched. */
     @media (max-width: 639.98px) {
@@ -795,6 +799,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       .phone-stepper > button { width: 44px; height: 44px; }
       .phone-stepper > input { width: 40px; height: 44px; padding: 0; }
       .phone-meta { min-height: 44px; }
+      /* Catalogue editor's add-item form: name on its own line, the rest beneath. */
+      .cat-add { flex-wrap: wrap; }
+      .cat-add-name { flex: 1 1 100%; }
       .tap-44 { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
       /* iOS zooms the page when a focused control is under 16px. Tailwind's text-sm
          (a class) beats a bare element selector, so :root lifts specificity above it. */
@@ -1197,109 +1204,142 @@ const CATALOG_DEFAULT = {
     label: "Lights",
     items: [{
       name: "PHEONLUX 8X4",
-      price: 400
+      price: 400,
+      value: 5000
     }, {
       name: "NANLUX 2400B",
-      price: 300
+      price: 300,
+      value: 5325
     }, {
       name: "NANLUX MATRIX 2500B",
-      price: 300
+      price: 300,
+      value: 5515
     }, {
       name: "NANLUX EVOKE 1200B",
-      price: 200
+      price: 200,
+      value: 2160
     }, {
       name: "LITEMAT 4 SPECTRUM + DOP CHOICE SNAP GRID",
-      price: 180
+      price: 180,
+      value: 6540
     }, {
       name: "ASTERA TITAN 8 LIGHT KIT",
-      price: 180
+      price: 180,
+      value: 7180
     }, {
       name: "SKYPANEL X 21",
-      price: 180
+      price: 180,
+      value: 5520
     }, {
       name: "PROLYCHT ORION 675FS",
-      price: 150
+      price: 150,
+      value: 3600
     }, {
       name: "KINO AIR 2L + DOP CHOICE SNAP GRID",
-      price: 110
+      price: 110,
+      value: 5700
     }, {
       name: "APUTURE 400x",
-      price: 95
+      price: 95,
+      value: 1080
     }, {
       name: "NANLUX 150C",
-      price: 75
+      price: 75,
+      value: 864
     }, {
       name: "NANLITE 60C 2-WAY KIT",
-      price: 70
+      price: 70,
+      value: 755
     }, {
       name: "DEDO 150W 4 WAY KIT",
-      price: 60
+      price: 60,
+      value: 4130
     }, {
       name: "ROSCO DMG DASH 4 WAY KIT",
-      price: 60
+      price: 60,
+      value: 745
     }, {
       name: "ALADDIN 2X1",
-      price: 50
+      price: 50,
+      value: 1315
     }, {
       name: "ASTERA NYX AND APUTURE B7C KIT",
-      price: 50
+      price: 50,
+      value: 1900
     }, {
       name: "NANLITE 60B 2-WAY KIT",
-      price: 48
+      price: 48,
+      value: 560
     }, {
       name: "SOURCE 4 – W/ GOBO AND IRIS",
-      price: 20
+      price: 20,
+      value: 860
     }, {
       name: "PAR CAN",
-      price: 12
+      price: 12,
+      value: 37
     }]
   },
   modifiers: {
     label: "Modifiers",
     items: [{
       name: "NANLUX PARALLEL BEAM ADAPTER",
-      price: 140
+      price: 140,
+      value: 1985
     }, {
       name: "8X8 EGG CRATE",
-      price: 60
+      price: 60,
+      value: 1195
     }, {
       name: "HONEY CRATES 4X4 EGG CRATE",
-      price: 40
+      price: 40,
+      value: 540
     }, {
       name: "APUTURE 150 DOME",
-      price: 30
+      price: 30,
+      value: 235
     }, {
       name: "150 MODIFIER KIT",
-      price: 25
+      price: 25,
+      value: 205
     }, {
       name: "CALIGRI AIR TUBE",
-      price: 25
+      price: 25,
+      value: 460
     }, {
       name: "F10 FRESNEL FOR 600X",
-      price: 20
+      price: 20,
+      value: 175
     }, {
       name: "NANLITE 60C MODIFIER KIT",
-      price: 20
+      price: 20,
+      value: 170
     }, {
       name: "APUTURE MINI DOME II",
-      price: 15
+      price: 15,
+      value: 120
     }, {
       name: "TITAN ACCESSORIES KIT",
-      price: 15
+      price: 15,
+      value: 750
     }, {
       name: "HONEY CRATE ASTERA 4FT",
-      price: 8
+      price: 8,
+      value: 270
     }, {
       name: "FLOPPY FLAG 48X48",
       price: 6,
+      value: 290,
       default: 6
     }, {
       name: "ULTRABOUNCE FLOPPY 48X48",
       price: 6,
+      value: 180,
       default: 2
     }, {
       name: "TRACE FRAME 48X48",
       price: 4,
+      value: 80,
       default: 2
     }]
   },
@@ -1308,101 +1348,126 @@ const CATALOG_DEFAULT = {
     items: [{
       name: "CRLS 100 0/1",
       price: 125,
+      value: 2650,
       pinned: true
     }, {
       name: "CRLS 100 1/2",
       price: 125,
+      value: 2650,
       pinned: true
     }, {
       name: "CRLS 100 3/4",
       price: 125,
+      value: 2650,
       pinned: true
     }, {
       name: "CRLS DRIVE KIT",
-      price: 225
+      price: 225,
+      value: 4680
     }, {
       name: "CERISE 2U CRMX KIT w/ iPad Pro & Blackout",
-      price: 200
+      price: 200,
+      value: 3565
     }, {
       name: "DEDO EFLECT KIT",
-      price: 90
+      price: 90,
+      value: 940
     }, {
       name: "UNIQUE 2.1 HAZER",
-      price: 60
+      price: 60,
+      value: 970
     }, {
       name: "CRMX WIRELESS TRANSMITTER/RECEIVER KIT",
-      price: 20
+      price: 20,
+      value: 1495
     }, {
       name: "2.5K DIMMER",
-      price: 10
+      price: 10,
+      value: 295
     }]
   },
   power: {
     label: "Power",
     items: [{
       name: "ECOFLOW 2000W BATTERY",
-      price: 125
+      price: 125,
+      value: 1200
     }, {
       name: "270WH x 6 V-LOCK KIT",
       price: 80,
+      value: 3500,
       default: 1
     }, {
       name: "16A 5M CABLE",
       price: 2.5,
+      value: 31,
       default: 8
     }, {
       name: "16A 10M CABLE",
       price: 2.5,
+      value: 47,
       default: 8
     }, {
       name: "16A 15M CABLE",
       price: 2.5,
+      value: 55,
       default: 6
     }, {
       name: "13-16A JUMPER",
       price: 2,
+      value: 18,
       default: 8
     }, {
       name: "16-13A PAD",
       price: 2,
+      value: 185,
       default: 8
     }, {
       name: "16A Y-CORD",
-      price: 2
+      price: 2,
+      value: 59
     }]
   },
   stands: {
     label: "Stands",
     items: [{
       name: "SUPER WIND UP",
-      price: 25
+      price: 25,
+      value: 1555
     }, {
       name: "DOUBLE WIND UP",
       price: 12,
+      value: 470,
       default: 3
     }, {
       name: 'C-STAND 40" COMPLETE',
       price: 4,
+      value: 220,
       default: 10
     }, {
       name: 'C-STAND 20" COMPLETE',
       price: 4,
+      value: 195,
       default: 3
     }, {
       name: "DOUBLE RISER",
       price: 4,
+      value: 335,
       default: 2
     }, {
       name: "TRIPLE RISER",
       price: 4,
+      value: 485,
       default: 3
     }, {
       name: "LOW BOY",
       price: 4,
+      value: 290,
       default: 2
     }, {
       name: "TURTLE",
       price: 4,
+      value: 225,
       default: 2
     }]
   },
@@ -1410,16 +1475,20 @@ const CATALOG_DEFAULT = {
     label: "Booms",
     items: [{
       name: "MEGA BOOM",
-      price: 25
+      price: 25,
+      value: 1195
     }, {
       name: "JUNIOR BOOM",
-      price: 10
+      price: 10,
+      value: 300
     }, {
       name: "BOOM POLE",
-      price: 5
+      price: 5,
+      value: 135
     }, {
       name: "BABY BOOM",
-      price: 5
+      price: 5,
+      value: 190
     }]
   },
   grip: {
@@ -1427,41 +1496,51 @@ const CATALOG_DEFAULT = {
     items: [{
       name: "TREE BOX APPLE BOX FRENCH KIT",
       price: 20,
+      value: 165,
       default: 1
     }, {
       name: "HONKA BONKA",
-      price: 10
+      price: 10,
+      value: 200
     }, {
       name: 'CARDELLINI 9"',
       price: 4,
+      value: 125,
       default: 3
     }, {
       name: 'CARDELLINI 6"',
       price: 4,
+      value: 92,
       default: 3
     }, {
       name: 'CARDELLINI 3"',
       price: 4,
+      value: 66,
       default: 3
     }, {
       name: "MAGIC ARM",
       price: 4,
+      value: 115,
       default: 4
     }, {
       name: "SUPER CLAMP (K-CLAMP)",
       price: 4,
+      value: 16,
       default: 10
     }, {
       name: "A CLAMP",
       price: 4,
+      value: 14,
       default: 8
     }, {
       name: "SHOT BAGS",
       price: 2.5,
+      value: 47,
       default: 12
     }, {
       name: "WATERPROOF SANDBAGS",
       price: 2.5,
+      value: 40,
       default: 4
     }]
   },
@@ -1470,76 +1549,97 @@ const CATALOG_DEFAULT = {
     items: [{
       name: "FLAG, NET, SILK KIT",
       price: 60,
+      value: 565,
       default: 1
     }, {
       name: "12x12 MODULAR FRAME KIT",
       price: 44,
+      value: 715,
       default: 2
     }, {
       name: "8x8 MODULAR FRAME KIT",
       price: 36,
+      value: 555,
       default: 2
     }, {
       name: "12x12 FULL SILK",
-      price: 35
+      price: 35,
+      value: 330
     }, {
       name: "12x12 SINGLE NET",
-      price: 35
+      price: 35,
+      value: 505
     }, {
       name: "8x8 HALO FROST",
-      price: 26
+      price: 26,
+      value: 330
     }, {
       name: "8x8 CHINA SILK",
-      price: 25
+      price: 25,
+      value: 265
     }, {
       name: "8x8 1/2 SILK",
-      price: 25
+      price: 25,
+      value: 145
     }, {
       name: "8x8 BLEACHED MUSLIN",
-      price: 24
+      price: 24,
+      value: 205
     }, {
       name: "8x8 UNBLEACHED MUSLIN",
-      price: 24
+      price: 24,
+      value: 205
     }, {
       name: "8x8 PERFORATED ULTRABOUNCE",
-      price: 24
+      price: 24,
+      value: 250
     }, {
       name: "12x12 ULTRABOUNCE",
       price: 24,
+      value: 400,
       default: 2
     }, {
       name: "12x12 BLUFF BOUNCE",
-      price: 24
+      price: 24,
+      value: 605
     }, {
       name: "12x12 BLACK SOLID",
       price: 24,
+      value: 235,
       default: 2
     }, {
       name: "8x8 FULL GRID CLOTH",
       price: 20,
+      value: 220,
       default: 1
     }, {
       name: "8x8 1/2 GRID CLOTH",
       price: 16,
+      value: 220,
       default: 1
     }, {
       name: "8x8 1/4 GRID CLOTH",
       price: 16,
+      value: 220,
       default: 1
     }, {
       name: "8x8 ULTRABOUNCE",
       price: 16,
+      value: 220,
       default: 1
     }, {
       name: "8x8 BLUFF BOUNCE",
-      price: 16
+      price: 16,
+      value: 515
     }, {
       name: "8x8 BLACK SOLID",
       price: 16,
+      value: 160,
       default: 2
     }, {
       name: "4x4 TEXTILE KIT",
       price: 10,
+      value: 450,
       default: 1
     }]
   },
@@ -1613,6 +1713,8 @@ const QUOTE_PREFIX_KEY = "alq:quoteNumberPrefix";
 // Counter is stored per year — QUOTE_COUNTER_PREFIX + year, e.g.
 // "alq:quoteCounter:2026". Keeps the annual reset free of migration logic.
 const QUOTE_COUNTER_PREFIX = "alq:quoteCounter:";
+// "1" / "0". Whether the preview and PDF carry the kit value block. Default on.
+const SHOW_KIT_VALUE_KEY = "alq:showKitValue";
 const QUOTE_VERSION = 3;
 const DEFAULT_BRAND = "Al Rice Lights";
 const DEFAULT_QUOTE_PREFIX = "ALQ";
@@ -1653,7 +1755,8 @@ const dateFmt = d => {
 /* ─────────── Catalog merging ───────────
    Overrides shape: {
      priceEdits: { "section:itemname": price },
-     additions: [{section, name, price, default?}],
+     valueEdits: { "section:itemname": replacement value },   // optional
+     additions: [{section, name, price, value?, default?}],
      removals: ["section:itemname", ...]
    }
 */
@@ -1664,13 +1767,20 @@ function applyOverrides(base, overrides) {
     const removed = new Set(overrides.removals || []);
     const items = sec.items.filter(it => !removed.has(`${secKey}:${it.name}`)).map(it => {
       const k = `${secKey}:${it.name}`;
+      let out = it;
       if (overrides.priceEdits && overrides.priceEdits[k] !== undefined) {
-        return {
-          ...it,
+        out = {
+          ...out,
           price: overrides.priceEdits[k]
         };
       }
-      return it;
+      if (overrides.valueEdits && overrides.valueEdits[k] !== undefined) {
+        out = {
+          ...out,
+          value: overrides.valueEdits[k]
+        };
+      }
+      return out;
     });
     live[secKey] = {
       ...sec,
@@ -1683,6 +1793,7 @@ function applyOverrides(base, overrides) {
     live[add.section].items.push({
       name: add.name,
       price: add.price,
+      value: add.value,
       default: add.default
     });
   });
@@ -1793,6 +1904,78 @@ function mergeSaved(catalog, saved) {
   };
 }
 
+/* Replacement value of one unit of a quote row. Catalogue items read it from the
+   live catalogue by section and name (so saved quotes need no migration, and an
+   edited value applies everywhere); custom items carry their own. */
+const unitValue = (catalog, it) => {
+  if (it.custom) return Number(it.value) || 0;
+  const find = cat => cat && cat[it.section] && cat[it.section].items.find(c => c.name === it.name);
+  const hit = find(catalog) || find(CATALOG_DEFAULT);
+  return Number(hit && hit.value) || 0;
+};
+
+/* Totals for a quote against a catalogue. Pure, so the saved list can price a
+   quote without loading it. */
+function computeTotals(quote, catalog) {
+  let discountable = 0,
+    consumablesPicked = 0,
+    kitValue = 0;
+  const sectionSubtotals = {};
+  Object.values(quote.items).forEach(it => {
+    const line = Number(it.price) * Number(it.days) * Number(it.qty);
+    const oneOff = !!(catalog[it.section] && catalog[it.section].excludeFromDiscount);
+    sectionSubtotals[it.section] = (sectionSubtotals[it.section] || 0) + line;
+    if (oneOff) consumablesPicked += line;else discountable += line;
+    // Kit value: per unit, never per day. Consumables are used up, not hired.
+    if (!oneOff && Number(it.qty) > 0) kitValue += unitValue(catalog, it) * Number(it.qty);
+  });
+  const gaffer = Number(quote.gafferRate) * Number(quote.gafferDays);
+  const van = Number(quote.vanRate) * Number(quote.vanDays);
+  const delivery = Number(quote.deliveryPrice) || 0;
+  const consumablesEst = Number(quote.consumablesEstimate) || 0;
+  const services = gaffer + van + delivery;
+  const nonDiscountable = consumablesPicked + consumablesEst + services;
+  let kitAfterDiscount, grandTotal, discountAmount, displayDiscountPct;
+  let overrideWarning = false,
+    overrideCritical = false;
+  if (quote.targetTotalOverride !== null && quote.targetTotalOverride !== undefined) {
+    const target = Number(quote.targetTotalOverride);
+    grandTotal = target;
+    kitAfterDiscount = Math.max(0, target - nonDiscountable);
+    discountAmount = Math.max(0, discountable - kitAfterDiscount);
+    displayDiscountPct = discountable > 0 ? Math.round(discountAmount / discountable * 100) : 0;
+    // A locked total silently absorbs anything added afterwards. Flag it —
+    // the Math.max(0, …) above hides the kit going free once services alone
+    // meet the target.
+    overrideWarning = displayDiscountPct > DISCOUNT_WARN_PCT;
+    overrideCritical = target - nonDiscountable <= 0;
+  } else {
+    const pct = Math.max(0, Math.min(100, Number(quote.discountPct) || 0));
+    kitAfterDiscount = discountable * (1 - pct / 100);
+    discountAmount = discountable - kitAfterDiscount;
+    grandTotal = kitAfterDiscount + nonDiscountable;
+    displayDiscountPct = Math.round(pct);
+  }
+  return {
+    discountable,
+    kitAfterDiscount,
+    discountAmount,
+    displayDiscountPct,
+    consumablesPicked,
+    consumablesEst,
+    gaffer,
+    van,
+    delivery,
+    services,
+    nonDiscountable,
+    grandTotal,
+    sectionSubtotals,
+    overrideWarning,
+    overrideCritical,
+    kitValue
+  };
+}
+
 /* Returns the quote's number, allocating one on first use. Format is
    {PREFIX}-{YYYY}-{NNN}, e.g. ALQ-2026-014 — padded to three digits, and
    rolling over to four on its own if it ever gets there. Once assigned, the
@@ -1813,7 +1996,11 @@ async function ensureQuoteNumber(quote, prefix) {
 }
 
 /* ─────────── PDF generation ─────────── */
-async function generatePDF(quote, totals, brandName, catalog, returnBlob = false) {
+async function generatePDF(quote, totals, brandName, catalog, opts = {}) {
+  const {
+    returnBlob = false,
+    showKitValue = true
+  } = opts;
   const {
     jsPDF
   } = window.jspdf;
@@ -1994,6 +2181,23 @@ async function generatePDF(quote, totals, brandName, catalog, returnBlob = false
   y += 6;
   const tLabelX = pageW - mR - 70,
     tValueX = pageW - mR;
+  // Kit value sits in the empty left column, level with the totals — boxed and
+  // muted so it can't be read as a charge. The totals only use the right ~70mm.
+  if (showKitValue && totals.kitValue > 0) {
+    const bx = mL,
+      by = y - 3.5,
+      bw = 88,
+      bh = 19;
+    doc.setDrawColor(LINE[0], LINE[1], LINE[2]);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(bx, by, bw, bh, 1.5, 1.5, "S");
+    setText(7, "bold", MUTED);
+    doc.text("KIT VALUE (REPLACEMENT, INC VAT)", bx + 4, by + 5.5);
+    setText(11, "bold", DARK);
+    doc.text(money(totals.kitValue), bx + 4, by + 11.5);
+    setText(7, "normal", MUTED);
+    doc.text("For insurance purposes. Not a charge.", bx + 4, by + 16);
+  }
   const totalRow = (label, value, opts = {}) => {
     const {
       bold = false,
@@ -2077,11 +2281,14 @@ async function generatePDF(quote, totals, brandName, catalog, returnBlob = false
 }
 
 /* ─────────── Share helper (uses Web Share API where available) ─────────── */
-async function sharePDF(quote, totals, brandName, catalog) {
+async function sharePDF(quote, totals, brandName, catalog, opts = {}) {
   const {
     blob,
     fileName
-  } = await generatePDF(quote, totals, brandName, catalog, true);
+  } = await generatePDF(quote, totals, brandName, catalog, {
+    ...opts,
+    returnBlob: true
+  });
   const file = new File([blob], fileName, {
     type: "application/pdf"
   });
@@ -2209,7 +2416,8 @@ function ItemRow({
   item,
   onChange,
   onDelete,
-  highlight
+  highlight,
+  showValue
 }) {
   const line = Number(item.price) * Number(item.days) * Number(item.qty);
   const cls = highlight ? "bg-blue-50/60" : "";
@@ -2226,7 +2434,12 @@ function ItemRow({
   }) : /*#__PURE__*/React.createElement("div", {
     className: "text-sm font-medium truncate",
     title: item.name
-  }, item.name)), /*#__PURE__*/React.createElement("div", {
+  }, item.name), item.custom && showValue && /*#__PURE__*/React.createElement(ValueChip, {
+    value: item.value || 0,
+    onChange: v => onChange({
+      value: v
+    })
+  })), /*#__PURE__*/React.createElement("div", {
     className: "col-span-4 sm:col-span-2 flex items-center gap-1"
   }, /*#__PURE__*/React.createElement("span", {
     className: "text-slate-400 text-xs"
@@ -2473,13 +2686,51 @@ const monoStyle = {
 };
 const phoneInputCls = "px-2 py-1.5 bg-slate-50 rounded tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-blue-400";
 
+/* "Kit value £1,200.00 ✎" — tap to edit, same pattern as a phone row's price line.
+   Used for custom items' replacement value and in the catalogue editor on phones. */
+function ValueChip({
+  value,
+  onChange,
+  label = "Kit value",
+  tall = false
+}) {
+  const ed = useInlineEditor();
+  const box = `value-chip${tall ? " phone-meta" : ""} flex items-center gap-1.5 text-xs text-slate-400 tabular-nums`;
+  return ed.editing ? /*#__PURE__*/React.createElement("label", _extends({
+    className: box
+  }, ed.editorProps), label, " \xA3", /*#__PURE__*/React.createElement("input", {
+    ref: ed.firstInput,
+    type: "number",
+    inputMode: "decimal",
+    onFocus: selectAll,
+    min: "0",
+    step: "1",
+    value: value,
+    onChange: e => onChange(Math.max(0, parseFloat(e.target.value) || 0)),
+    "aria-label": `${label} (replacement, inc VAT)`,
+    className: `${phoneInputCls} text-right text-slate-900`,
+    style: {
+      ...monoStyle,
+      width: 96
+    }
+  })) : /*#__PURE__*/React.createElement("button", {
+    onClick: ed.open,
+    className: box,
+    style: monoStyle
+  }, label, " ", money(value), /*#__PURE__*/React.createElement(EditIcon, {
+    size: 11,
+    className: "shrink-0"
+  }));
+}
+
 /* Name + line total on top; "£180.00 × 2 days ✎" (tap to edit) + qty stepper below.
    Unpicked rows (qty 0) are dimmed so picked kit stands out when scrolling. */
 function PhoneItemRow({
   item,
   onChange,
   onDelete,
-  highlight
+  highlight,
+  showValue
 }) {
   const ed = useInlineEditor();
   const line = Number(item.price) * Number(item.days) * Number(item.qty);
@@ -2569,7 +2820,13 @@ function PhoneItemRow({
       qty: v
     }),
     label: "quantity"
-  })));
+  })), item.custom && showValue && /*#__PURE__*/React.createElement(ValueChip, {
+    value: item.value || 0,
+    onChange: v => onChange({
+      value: v
+    }),
+    tall: true
+  }));
 }
 
 /* Gaffer / van: same shape as PhoneItemRow, but there's no qty — the stepper is days. */
@@ -2755,7 +3012,46 @@ function CatalogEditor({
   const [adding, setAdding] = useState(null); // section key
   const [newName, setNewName] = useState("");
   const [newPrice, setNewPrice] = useState("");
+  const [newValue, setNewValue] = useState("");
+  const isPhone = useIsPhone();
   const live = useMemo(() => applyOverrides(CATALOG_DEFAULT, draft), [draft]);
+  // Rows are sorted by price, so a row used to jump as its price was typed. While a
+  // field in a section has focus, that section keeps the order it had; it re-sorts
+  // when focus leaves (or the editor closes).
+  const [frozen, setFrozen] = useState(null); // { secKey, names }
+  const freeze = secKey => setFrozen(f => f && f.secKey === secKey ? f : {
+    secKey,
+    names: live[secKey].items.map(i => i.name)
+  });
+  const rowsFor = secKey => {
+    const items = live[secKey].items;
+    if (!frozen || frozen.secKey !== secKey) return items;
+    const pos = name => {
+      const i = frozen.names.indexOf(name);
+      return i === -1 ? frozen.names.length : i;
+    };
+    return [...items].sort((a, b) => pos(a.name) - pos(b.name));
+  };
+  const setValue = (secKey, name, value) => {
+    const k = `${secKey}:${name}`;
+    if (isCustom(secKey, name)) {
+      setDraft(d => ({
+        ...d,
+        additions: d.additions.map(a => a.section === secKey && a.name === name ? {
+          ...a,
+          value
+        } : a)
+      }));
+    } else {
+      setDraft(d => ({
+        ...d,
+        valueEdits: {
+          ...(d.valueEdits || {}),
+          [k]: value
+        }
+      }));
+    }
+  };
   const isRemoved = (secKey, name) => (draft.removals || []).includes(`${secKey}:${name}`);
   const isCustom = (secKey, name) => (draft.additions || []).some(a => a.section === secKey && a.name === name);
   const setPrice = (secKey, name, price) => {
@@ -2808,9 +3104,14 @@ function CatalogEditor({
         ...d.priceEdits
       };
       delete next[k];
+      const nextValues = {
+        ...(d.valueEdits || {})
+      };
+      delete nextValues[k];
       return {
         ...d,
-        priceEdits: next
+        priceEdits: next,
+        valueEdits: nextValues
       };
     });
   };
@@ -2824,30 +3125,37 @@ function CatalogEditor({
       alert("An item with that name already exists in this section.");
       return;
     }
+    const value = Math.max(0, parseFloat(newValue) || 0);
     setDraft(d => ({
       ...d,
       additions: [...(d.additions || []), {
         section: adding,
         name,
-        price
+        price,
+        ...(value > 0 ? {
+          value
+        } : {})
       }]
     }));
     setNewName("");
     setNewPrice("");
+    setNewValue("");
     setAdding(null);
   };
   const resetAll = () => {
     setDraft({
       priceEdits: {},
+      valueEdits: {},
       additions: [],
       removals: []
     });
     setConfirmReset(false);
   };
   const editCount = Object.keys(draft.priceEdits || {}).length;
+  const valueCount = Object.keys(draft.valueEdits || {}).length;
   const addCount = (draft.additions || []).length;
   const removeCount = (draft.removals || []).length;
-  const totalChanges = editCount + addCount + removeCount;
+  const totalChanges = editCount + valueCount + addCount + removeCount;
   return /*#__PURE__*/React.createElement(Modal, {
     title: "Catalog editor",
     onClose: onClose,
@@ -2858,7 +3166,7 @@ function CatalogEditor({
     className: "flex items-center justify-between gap-3 text-sm"
   }, /*#__PURE__*/React.createElement("div", {
     className: "text-slate-500"
-  }, totalChanges === 0 ? "No changes from defaults." : /*#__PURE__*/React.createElement(React.Fragment, null, editCount > 0 && /*#__PURE__*/React.createElement("span", null, editCount, " price", editCount !== 1 ? "s" : "", " edited \xB7 "), addCount > 0 && /*#__PURE__*/React.createElement("span", null, addCount, " added \xB7 "), removeCount > 0 && /*#__PURE__*/React.createElement("span", null, removeCount, " removed"))), totalChanges > 0 && /*#__PURE__*/React.createElement("button", {
+  }, totalChanges === 0 ? "No changes from defaults." : /*#__PURE__*/React.createElement(React.Fragment, null, editCount > 0 && /*#__PURE__*/React.createElement("span", null, editCount, " price", editCount !== 1 ? "s" : "", " edited \xB7 "), valueCount > 0 && /*#__PURE__*/React.createElement("span", null, valueCount, " value", valueCount !== 1 ? "s" : "", " edited \xB7 "), addCount > 0 && /*#__PURE__*/React.createElement("span", null, addCount, " added \xB7 "), removeCount > 0 && /*#__PURE__*/React.createElement("span", null, removeCount, " removed"))), totalChanges > 0 && /*#__PURE__*/React.createElement("button", {
     onClick: () => setConfirmReset(true),
     className: "text-xs text-slate-500 hover:text-red-600 underline underline-offset-2"
   }, "Reset to defaults")), Object.entries(CATALOG_DEFAULT).map(([secKey, sec]) => {
@@ -2875,22 +3183,23 @@ function CatalogEditor({
     }, sec.label), /*#__PURE__*/React.createElement("span", {
       className: "text-xs text-slate-500 tabular-nums"
     }, liveSec.items.length, " item", liveSec.items.length !== 1 ? "s" : "")), /*#__PURE__*/React.createElement("div", {
-      className: "bg-white border-t border-slate-200/70"
-    }, liveSec.items.map(it => {
+      className: "bg-white border-t border-slate-200/70",
+      onFocus: e => {
+        if (e.target.tagName === "INPUT") freeze(secKey);
+      },
+      onBlur: e => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setFrozen(null);
+      }
+    }, rowsFor(secKey).map(it => {
       const k = `${secKey}:${it.name}`;
       const original = CATALOG_DEFAULT[secKey].items.find(x => x.name === it.name);
-      const edited = original && draft.priceEdits && draft.priceEdits[k] !== undefined && original.price !== draft.priceEdits[k];
+      const priceEdited = original && draft.priceEdits && draft.priceEdits[k] !== undefined && original.price !== draft.priceEdits[k];
+      const valueEdited = original && draft.valueEdits && draft.valueEdits[k] !== undefined && Number(original.value || 0) !== Number(draft.valueEdits[k]);
+      const edited = priceEdited || valueEdited;
       const custom = isCustom(secKey, it.name);
-      return /*#__PURE__*/React.createElement("div", {
-        key: it.name,
-        className: "px-4 py-2.5 flex items-center gap-3 text-sm border-b border-slate-100 last:border-b-0"
-      }, /*#__PURE__*/React.createElement("div", {
-        className: "flex-1 min-w-0"
-      }, /*#__PURE__*/React.createElement("div", {
-        className: "font-medium truncate"
-      }, it.name), /*#__PURE__*/React.createElement("div", {
-        className: "text-[10px] text-slate-400 mt-0.5"
-      }, custom ? "Added" : edited ? `Default £${original.price.toFixed(2)}` : "Default")), /*#__PURE__*/React.createElement("div", {
+      // Consumables are used up, not hired — they have no kit value.
+      const hasValue = !sec.excludeFromDiscount;
+      const priceBox = /*#__PURE__*/React.createElement("div", {
         className: "flex items-center gap-1"
       }, /*#__PURE__*/React.createElement("span", {
         className: "text-slate-400 text-xs"
@@ -2901,12 +3210,47 @@ function CatalogEditor({
         min: "0",
         step: "0.01",
         value: it.price,
-        onChange: e => setPrice(secKey, it.name, parseFloat(e.target.value) || 0),
+        "aria-label": `${it.name} price per day`,
+        onChange: e => setPrice(secKey, it.name, Math.max(0, parseFloat(e.target.value) || 0)),
         className: "w-20 px-2 py-1.5 bg-slate-50 rounded text-right tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-blue-400",
         style: {
           fontFamily: "'JetBrains Mono', monospace"
         }
-      })), edited && !custom && /*#__PURE__*/React.createElement("button", {
+      }));
+      const valueBox = !hasValue ? null : isPhone ? /*#__PURE__*/React.createElement(ValueChip, {
+        value: it.value || 0,
+        onChange: v => setValue(secKey, it.name, v),
+        label: "Value"
+      }) : /*#__PURE__*/React.createElement("label", {
+        className: "flex items-center gap-1"
+      }, /*#__PURE__*/React.createElement("span", {
+        className: "text-slate-400 text-xs whitespace-nowrap"
+      }, "Value \xA3"), /*#__PURE__*/React.createElement("input", {
+        type: "number",
+        inputMode: "decimal",
+        onFocus: selectAll,
+        min: "0",
+        step: "1",
+        value: it.value || 0,
+        "aria-label": `${it.name} replacement value`,
+        onChange: e => setValue(secKey, it.name, Math.max(0, parseFloat(e.target.value) || 0)),
+        className: "w-24 px-2 py-1.5 bg-slate-50 rounded text-right tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-blue-400",
+        style: {
+          fontFamily: "'JetBrains Mono', monospace"
+        }
+      }));
+      return /*#__PURE__*/React.createElement("div", {
+        key: it.name,
+        className: "px-4 py-2.5 flex items-center gap-3 text-sm border-b border-slate-100 last:border-b-0"
+      }, /*#__PURE__*/React.createElement("div", {
+        className: "flex-1 min-w-0"
+      }, /*#__PURE__*/React.createElement("div", {
+        className: "font-medium truncate"
+      }, it.name), /*#__PURE__*/React.createElement("div", {
+        className: "text-[10px] text-slate-400 mt-0.5"
+      }, custom ? "Added" : edited ? `Default ${[priceEdited && money(original.price), valueEdited && `value ${money(original.value || 0)}`].filter(Boolean).join(" \xB7 ")}` : "Default")), isPhone ? /*#__PURE__*/React.createElement("div", {
+        className: "flex flex-col items-end gap-1"
+      }, priceBox, valueBox) : /*#__PURE__*/React.createElement(React.Fragment, null, priceBox, valueBox), edited && !custom && /*#__PURE__*/React.createElement("button", {
         onClick: () => resetPrice(secKey, it.name),
         className: "text-[11px] text-slate-400 hover:text-blue-600 px-1"
       }, "reset"), /*#__PURE__*/React.createElement("button", {
@@ -2934,13 +3278,13 @@ function CatalogEditor({
         className: "text-xs text-blue-600 hover:text-blue-700 font-medium px-2"
       }, "Restore"));
     }), adding === secKey ? /*#__PURE__*/React.createElement("div", {
-      className: "px-4 py-3 flex items-center gap-2 bg-blue-50/40 border-t border-slate-100"
+      className: "px-4 py-3 flex items-center gap-2 bg-blue-50/40 border-t border-slate-100 cat-add"
     }, /*#__PURE__*/React.createElement("input", {
       autoFocus: true,
       value: newName,
       onChange: e => setNewName(e.target.value),
       placeholder: "Item name",
-      className: "flex-1 px-2 py-1.5 bg-white rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+      className: "flex-1 px-2 py-1.5 bg-white rounded text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 cat-add-name"
     }), /*#__PURE__*/React.createElement("span", {
       className: "text-slate-400 text-xs"
     }, "\xA3"), /*#__PURE__*/React.createElement("input", {
@@ -2952,12 +3296,30 @@ function CatalogEditor({
       value: newPrice,
       onChange: e => setNewPrice(e.target.value),
       placeholder: "0",
+      "aria-label": "Price per day",
       onKeyDown: e => e.key === "Enter" && addItem(),
       className: "w-20 px-2 py-1.5 bg-white rounded text-right tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-blue-400",
       style: {
         fontFamily: "'JetBrains Mono', monospace"
       }
-    }), /*#__PURE__*/React.createElement("button", {
+    }), !sec.excludeFromDiscount && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("span", {
+      className: "text-slate-400 text-xs whitespace-nowrap"
+    }, "Value \xA3"), /*#__PURE__*/React.createElement("input", {
+      type: "number",
+      inputMode: "decimal",
+      onFocus: selectAll,
+      min: "0",
+      step: "1",
+      value: newValue,
+      onChange: e => setNewValue(e.target.value),
+      placeholder: "optional",
+      "aria-label": "Replacement value (optional)",
+      onKeyDown: e => e.key === "Enter" && addItem(),
+      className: "w-24 px-2 py-1.5 bg-white rounded text-right tabular-nums text-sm focus:outline-none focus:ring-2 focus:ring-blue-400",
+      style: {
+        fontFamily: "'JetBrains Mono', monospace"
+      }
+    })), /*#__PURE__*/React.createElement("button", {
       onClick: addItem,
       className: "px-3 py-1.5 bg-blue-500 text-white rounded text-xs font-semibold hover:bg-blue-400"
     }, "Add"), /*#__PURE__*/React.createElement("button", {
@@ -2965,6 +3327,7 @@ function CatalogEditor({
         setAdding(null);
         setNewName("");
         setNewPrice("");
+        setNewValue("");
       },
       className: "text-xs text-slate-500 hover:text-slate-900 px-1"
     }, "Cancel")) : /*#__PURE__*/React.createElement("button", {
@@ -2975,7 +3338,7 @@ function CatalogEditor({
     }), " Add item to ", sec.label)));
   }), /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500 leading-relaxed"
-  }, "Catalog edits apply to ", /*#__PURE__*/React.createElement("em", null, "new"), " items added to a quote. Items already added to an existing quote keep their per-quote price unless you re-add them. Saved on this device.")), /*#__PURE__*/React.createElement("div", {
+  }, "Catalog edits apply to ", /*#__PURE__*/React.createElement("em", null, "new"), " items added to a quote. Items already added to an existing quote keep their per-quote price unless you re-add them. Value is the replacement value of one unit, inc VAT; it feeds the kit value on every quote straight away. Saved on this device.")), /*#__PURE__*/React.createElement("div", {
     className: "flex justify-end gap-2 mt-5 pt-4 border-t border-slate-100 sticky bottom-0 bg-white"
   }, /*#__PURE__*/React.createElement("button", {
     onClick: onClose,
@@ -3037,6 +3400,7 @@ function PreviewView({
   totals,
   brandName,
   catalog,
+  showKitValue,
   onBack,
   onDownload,
   onShare,
@@ -3339,7 +3703,18 @@ function PreviewView({
     style: {
       fontFamily: "'Fraunces', serif"
     }
-  }, money(totals.grandTotal))))), quote.notes && /*#__PURE__*/React.createElement("div", {
+  }, money(totals.grandTotal)))), showKitValue && totals.kitValue > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "kit-value-box"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-baseline justify-between gap-3 text-sm"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "font-semibold text-slate-600"
+  }, "Kit value (replacement, inc VAT)"), /*#__PURE__*/React.createElement("span", {
+    className: "tabular-nums font-semibold shrink-0",
+    style: monoStyle
+  }, money(totals.kitValue))), /*#__PURE__*/React.createElement("div", {
+    className: "text-xs text-slate-500 mt-1"
+  }, "For insurance purposes. Not a charge."))), quote.notes && /*#__PURE__*/React.createElement("div", {
     className: "mt-8 pt-6 border-t border-slate-200 text-sm text-slate-600 whitespace-pre-wrap"
   }, /*#__PURE__*/React.createElement("div", {
     className: "text-[10px] uppercase tracking-widest text-slate-400 font-semibold mb-1"
@@ -3362,6 +3737,8 @@ function QuoteGenerator() {
   const [quote, setQuote] = useState(() => emptyQuote(CATALOG_DEFAULT, true));
   const [brandName, setBrandName] = useState(DEFAULT_BRAND);
   const [quoteNumberPrefix, setQuoteNumberPrefix] = useState(DEFAULT_QUOTE_PREFIX);
+  const [showKitValue, setShowKitValue] = useState(true);
+  const [kitValueInput, setKitValueInput] = useState(true);
   const isPhone = useIsPhone();
   const [totalsOpen, setTotalsOpen] = useState(false); // phone: totals bar expanded as a sheet
   // Phone: Job Details / Schedule cards collapsed to their headers. Memory only.
@@ -3444,6 +3821,10 @@ function QuoteGenerator() {
       try {
         const r = await storage.get(QUOTE_PREFIX_KEY);
         if (r && r.value) setQuoteNumberPrefix(r.value);
+      } catch (e) {}
+      try {
+        const r = await storage.get(SHOW_KIT_VALUE_KEY);
+        if (r && r.value === "0") setShowKitValue(false);
       } catch (e) {}
     })();
   }, []);
@@ -3559,6 +3940,7 @@ function QuoteGenerator() {
           section,
           name: "New item",
           price: 0,
+          value: 0,
           days: globalDays || 1,
           qty: 1,
           custom: true
@@ -3636,60 +4018,7 @@ function QuoteGenerator() {
   };
 
   /* Totals — same logic as before */
-  const totals = useMemo(() => {
-    let discountable = 0,
-      consumablesPicked = 0;
-    const sectionSubtotals = {};
-    Object.values(quote.items).forEach(it => {
-      const line = Number(it.price) * Number(it.days) * Number(it.qty);
-      sectionSubtotals[it.section] = (sectionSubtotals[it.section] || 0) + line;
-      if (liveCatalog[it.section]?.excludeFromDiscount) consumablesPicked += line;else discountable += line;
-    });
-    const gaffer = Number(quote.gafferRate) * Number(quote.gafferDays);
-    const van = Number(quote.vanRate) * Number(quote.vanDays);
-    const delivery = Number(quote.deliveryPrice) || 0;
-    const consumablesEst = Number(quote.consumablesEstimate) || 0;
-    const services = gaffer + van + delivery;
-    const nonDiscountable = consumablesPicked + consumablesEst + services;
-    let kitAfterDiscount, grandTotal, discountAmount, displayDiscountPct;
-    let overrideWarning = false,
-      overrideCritical = false;
-    if (quote.targetTotalOverride !== null && quote.targetTotalOverride !== undefined) {
-      const target = Number(quote.targetTotalOverride);
-      grandTotal = target;
-      kitAfterDiscount = Math.max(0, target - nonDiscountable);
-      discountAmount = Math.max(0, discountable - kitAfterDiscount);
-      displayDiscountPct = discountable > 0 ? Math.round(discountAmount / discountable * 100) : 0;
-      // A locked total silently absorbs anything added afterwards. Flag it —
-      // the Math.max(0, …) above hides the kit going free once services alone
-      // meet the target.
-      overrideWarning = displayDiscountPct > DISCOUNT_WARN_PCT;
-      overrideCritical = target - nonDiscountable <= 0;
-    } else {
-      const pct = Math.max(0, Math.min(100, Number(quote.discountPct) || 0));
-      kitAfterDiscount = discountable * (1 - pct / 100);
-      discountAmount = discountable - kitAfterDiscount;
-      grandTotal = kitAfterDiscount + nonDiscountable;
-      displayDiscountPct = Math.round(pct);
-    }
-    return {
-      discountable,
-      kitAfterDiscount,
-      discountAmount,
-      displayDiscountPct,
-      consumablesPicked,
-      consumablesEst,
-      gaffer,
-      van,
-      delivery,
-      services,
-      nonDiscountable,
-      grandTotal,
-      sectionSubtotals,
-      overrideWarning,
-      overrideCritical
-    };
-  }, [quote, liveCatalog]);
+  const totals = useMemo(() => computeTotals(quote, liveCatalog), [quote, liveCatalog]);
   const applyTargetTotal = () => {
     const target = parseFloat(targetTotalInput);
     if (isNaN(target) || target < 0) return;
@@ -3915,7 +4244,9 @@ function QuoteGenerator() {
     setDownloading(true);
     showToast("Building PDF…");
     try {
-      await generatePDF(await withQuoteNumber(), totals, brandName, liveCatalog);
+      await generatePDF(await withQuoteNumber(), totals, brandName, liveCatalog, {
+        showKitValue
+      });
       showToast("PDF downloaded");
     } catch (e) {
       console.error(e);
@@ -3929,7 +4260,9 @@ function QuoteGenerator() {
     setDownloading(true);
     showToast("Preparing PDF…");
     try {
-      const result = await sharePDF(await withQuoteNumber(), totals, brandName, liveCatalog);
+      const result = await sharePDF(await withQuoteNumber(), totals, brandName, liveCatalog, {
+        showKitValue
+      });
       showToast(result === "shared" ? "Shared" : "Downloaded");
     } catch (e) {
       if (e.name !== "AbortError") {
@@ -3943,6 +4276,7 @@ function QuoteGenerator() {
   const openSettings = () => {
     setBrandInput(brandName);
     setPrefixInput(quoteNumberPrefix);
+    setKitValueInput(showKitValue);
     setShowSettingsDialog(true);
   };
   const saveSettings = async () => {
@@ -3953,7 +4287,9 @@ function QuoteGenerator() {
     try {
       await storage.set(BRAND_KEY, name);
       await storage.set(QUOTE_PREFIX_KEY, prefix);
+      await storage.set(SHOW_KIT_VALUE_KEY, kitValueInput ? "1" : "0");
     } catch (e) {}
+    setShowKitValue(kitValueInput);
     setShowSettingsDialog(false);
     showToast("Settings updated");
   };
@@ -4180,6 +4516,7 @@ function QuoteGenerator() {
       totals: totals,
       brandName: brandName,
       catalog: liveCatalog,
+      showKitValue: showKitValue,
       onBack: () => setMode("edit"),
       onDownload: handleDownloadPDF,
       onShare: handleSharePDF,
@@ -4527,7 +4864,8 @@ function QuoteGenerator() {
       item: it,
       onChange: patch => updateItem(id, patch),
       onDelete: it.custom ? () => deleteItem(id) : null,
-      highlight: searchActive && matchesSearch(it)
+      highlight: searchActive && matchesSearch(it),
+      showValue: !isConsumable
     })), !searchActive && /*#__PURE__*/React.createElement("div", {
       className: "px-4 py-3 border-t border-slate-100 prow"
     }, /*#__PURE__*/React.createElement("button", {
@@ -4799,7 +5137,9 @@ function QuoteGenerator() {
     style: {
       fontFamily: "'Fraunces', serif"
     }
-  }, money(totals.grandTotal))), /*#__PURE__*/React.createElement("button", {
+  }, money(totals.grandTotal)), totals.kitValue > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "text-[11px] text-slate-400 tabular-nums mt-0.5"
+  }, "Kit value ", money(totals.kitValue))), /*#__PURE__*/React.createElement("button", {
     onClick: () => setMode("preview"),
     className: "h-12 px-5 rounded-lg bg-blue-500 text-white font-semibold flex items-center gap-2 hover:bg-blue-400 transition"
   }, /*#__PURE__*/React.createElement(EyeIcon, {
@@ -4924,6 +5264,22 @@ function QuoteGenerator() {
   }), /*#__PURE__*/React.createElement("p", {
     className: "text-xs text-slate-500 mt-2"
   }, "Quotes are numbered ", `${(prefixInput || "").trim() || DEFAULT_QUOTE_PREFIX}-${new Date().getFullYear()}-001`, ". The count restarts each year and is kept on this device only — it doesn't sync.")), /*#__PURE__*/React.createElement("div", {
+    className: "flex items-start justify-between gap-4"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex-1"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "text-sm font-semibold mb-0.5"
+  }, "Show kit value on PDF"), /*#__PURE__*/React.createElement("div", {
+    className: "text-xs text-slate-500"
+  }, "Adds the kit's replacement value (inc VAT) to the preview and PDF, for the producer's insurance. It's never part of the total.")), /*#__PURE__*/React.createElement("button", {
+    onClick: () => setKitValueInput(v => !v),
+    role: "switch",
+    "aria-label": "Show kit value on PDF",
+    "aria-checked": kitValueInput,
+    className: `relative w-14 h-8 rounded-full transition-colors shrink-0 ${kitValueInput ? "bg-blue-500" : "bg-slate-300"}`
+  }, /*#__PURE__*/React.createElement("span", {
+    className: `absolute top-1 left-1 w-6 h-6 bg-white rounded-full shadow transition-transform ${kitValueInput ? "translate-x-6" : "translate-x-0"}`
+  }))), /*#__PURE__*/React.createElement("div", {
     className: "border-t border-slate-100 pt-5"
   }, /*#__PURE__*/React.createElement("button", {
     onClick: () => {
