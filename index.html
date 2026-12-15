@@ -2246,12 +2246,12 @@ const pdfSafe = s => String(s === null || s === undefined ? "" : s).normalize("N
 
 /* "ALQ-2026-014 Dove Commercial.pdf" — spaces and case kept, only characters that
    are illegal in file names removed. "Quote 2026-12-15.pdf" when there's no job name. */
-const pdfFileName = quote => {
+const pdfFileName = (quote, kitList = false) => {
   const clean = s => String(s || "").replace(/[\/\\:*?"<>|\u0000-\u001F]/g, " ").replace(/\s+/g, " ").trim().replace(/[. ]+$/, "");
   const job = clean(quote.jobName).slice(0, 80).trim();
-  if (!job) return `Quote ${todayStr()}.pdf`;
+  if (!job) return `${kitList ? "Kit list" : "Quote"} ${todayStr()}.pdf`;
   const number = clean(quote.quoteNumber);
-  return `${number ? number + " " : ""}${job}.pdf`;
+  return `${number ? number + " " : ""}${job}${kitList ? " kit list" : ""}.pdf`;
 };
 
 /* Shoot dates as printed on the preview and PDF. An end date before the start is
@@ -2291,10 +2291,13 @@ function loadJsPDF() {
   return jsPDFLoading;
 }
 
-/* Draws the quote and returns { doc, fileName }. Nothing is saved or shared here. */
+/* Draws the quote and returns { doc, fileName }. Nothing is saved or shared here.
+   opts.kitList: the kit list instead — same header, picked items with qty only, no
+   prices, services, discount or totals; the kit value box if that setting is on. */
 async function buildPDF(quote, totals, brandName, catalog, opts = {}) {
   const {
-    showKitValue = true
+    showKitValue = true,
+    kitList = false
   } = opts;
   const {
     jsPDF
@@ -2388,7 +2391,7 @@ async function buildPDF(quote, totals, brandName, catalog, opts = {}) {
   }
   y = top + 7 + (titleLines.length - 1) * 9 + (titleLines.length > 1 ? 1.5 : 0);
   setText(9, "normal", MUTED);
-  text("Lighting Quotation", mL, y);
+  text(kitList ? "Kit List" : "Lighting Quotation", mL, y);
   if (quote.quoteNumber) y = Math.max(y, top + 13);
   y += 5;
   drawLine(y, DARK, 0.6);
@@ -2418,7 +2421,7 @@ async function buildPDF(quote, totals, brandName, catalog, opts = {}) {
     ensureSpace(14);
     setText(10, "bold", DARK);
     text(label.toUpperCase() + (continued ? " (CONTINUED)" : ""), mL, y);
-    if (noDiscount) {
+    if (noDiscount && !kitList) {
       setText(7, "normal", MUTED);
       text("NO DISCOUNT APPLIED", pageW - mR, y, {
         align: "right"
@@ -2429,18 +2432,22 @@ async function buildPDF(quote, totals, brandName, catalog, opts = {}) {
     y += 4;
     setText(7, "bold", MUTED);
     text("ITEM", COL_ITEM, y);
-    text("PRICE", COL_PRICE, y, {
+    if (kitList) text("QTY", COL_TOTAL, y, {
+      align: "right"
+    });else text("PRICE", COL_PRICE, y, {
       align: "right"
     });
-    text("DAYS", COL_DAYS, y, {
-      align: "center"
-    });
-    text("QTY", COL_QTY, y, {
-      align: "center"
-    });
-    text("TOTAL", COL_TOTAL, y, {
-      align: "right"
-    });
+    if (!kitList) {
+      text("DAYS", COL_DAYS, y, {
+        align: "center"
+      });
+      text("QTY", COL_QTY, y, {
+        align: "center"
+      });
+      text("TOTAL", COL_TOTAL, y, {
+        align: "right"
+      });
+    }
     y += 5;
     openSection = {
       label,
@@ -2449,7 +2456,7 @@ async function buildPDF(quote, totals, brandName, catalog, opts = {}) {
   };
   const drawRow = (name, price, days, qty, total) => {
     setText(9, "normal", DARK);
-    const nameLines = doc.splitTextToSize(pdfSafe(name).replace(/\s*\n\s*/g, " "), ITEM_W);
+    const nameLines = doc.splitTextToSize(pdfSafe(name).replace(/\s*\n\s*/g, " "), kitList ? contentW - 25 : ITEM_W);
     const rowH = Math.max(5, nameLines.length * 4 + 1);
     if (y + rowH > pageH - mB) {
       doc.addPage();
@@ -2480,13 +2487,15 @@ async function buildPDF(quote, totals, brandName, catalog, opts = {}) {
     if (picked.length === 0) return;
     drawSectionHeader(sec.label, !!sec.excludeFromDiscount);
     picked.forEach(it => {
+      // Kit list: the quantity only, in the right-hand column.
+      if (kitList) drawRow(it.name, null, null, null, String(it.qty));
       // Consumables are a one-off: no days figure.
-      drawRow(it.name, money(it.price), sec.excludeFromDiscount ? null : it.days, it.qty, money(lineTotal(catalog, it)));
+      else drawRow(it.name, money(it.price), sec.excludeFromDiscount ? null : it.days, it.qty, money(lineTotal(catalog, it)));
     });
     y += 5;
   });
   // No heading at all when there's nothing under it.
-  const hasServices = totals.gaffer > 0 || totals.van > 0 || totals.delivery > 0 || totals.consumablesEst > 0;
+  const hasServices = !kitList && (totals.gaffer > 0 || totals.van > 0 || totals.delivery > 0 || totals.consumablesEst > 0);
   if (hasServices) {
     drawSectionHeader("Services & Transport", true);
     if (totals.gaffer > 0) drawRow("Gaffer day rate", money(quote.gafferRate), quote.gafferDays, null, money(totals.gaffer));
@@ -2517,6 +2526,25 @@ async function buildPDF(quote, totals, brandName, catalog, opts = {}) {
     text(money(totals.kitValue), bx + 4, by + 11.5);
     setText(7, "normal", MUTED);
     text("For insurance purposes. Not a charge.", bx + 4, by + 16);
+  }
+  if (kitList) {
+    // No money on a kit list: the page ends here, apart from the footer.
+    const pageCount = doc.internal.getNumberOfPages();
+    for (let i = 1; i <= pageCount; i++) {
+      doc.setPage(i);
+      setText(7, "normal", MUTED);
+      text("Kit list · no prices", mL, pageH - 8);
+      text(fit(brandName || DEFAULT_BRAND, 60), pageW - mR, pageH - 8, {
+        align: "right"
+      });
+      text(`Page ${i} of ${pageCount}`, pageW / 2, pageH - 8, {
+        align: "center"
+      });
+    }
+    return {
+      doc,
+      fileName: pdfFileName(quote, true)
+    };
   }
   const totalRow = (label, value, opts = {}) => {
     const {
@@ -2612,6 +2640,14 @@ async function buildPdfFile(quote, totals, brandName, catalog, opts = {}) {
   } = await buildPDF(quote, totals, brandName, catalog, opts);
   return new File([doc.output("blob")], fileName, {
     type: "application/pdf"
+  });
+}
+
+/* The kit list (no prices) as a File, built ahead of the tap like the quote PDF. */
+async function buildKitListFile(quote, totals, brandName, catalog, opts = {}) {
+  return buildPdfFile(quote, totals, brandName, catalog, {
+    ...opts,
+    kitList: true
   });
 }
 
@@ -3875,10 +3911,21 @@ function PreviewView({
   onBack,
   onDownload,
   onShare,
+  onKitList,
   downloading,
-  sharePending
+  sharePending,
+  kitPending
 }) {
   const isPhone = useIsPhone();
+  const kitListButton = (phone = false) => /*#__PURE__*/React.createElement("button", {
+    onClick: onKitList,
+    "aria-label": "Kit list PDF (no prices)",
+    className: phone ? "h-12 px-4 rounded-lg bg-slate-800 text-slate-50 font-semibold flex items-center justify-center gap-2 shrink-0" : "h-10 px-4 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm font-semibold flex items-center gap-2 hdr-btn"
+  }, kitPending ? /*#__PURE__*/React.createElement(LoaderIcon, {
+    size: phone ? 18 : 16
+  }) : /*#__PURE__*/React.createElement(ListIcon, {
+    size: phone ? 18 : 16
+  }), "Kit list");
   const shareFirst = useMemo(() => isStandalone() && canSharePdfFiles(), []);
   const groupedSections = useMemo(() => {
     const out = [];
@@ -3912,7 +3959,7 @@ function PreviewView({
   // bottom bar below. iPad keeps its buttons here.
   !isPhone && /*#__PURE__*/React.createElement("div", {
     className: "flex items-center gap-2"
-  }, shareFirst ? /*#__PURE__*/React.createElement("button", {
+  }, kitListButton(), shareFirst ? /*#__PURE__*/React.createElement("button", {
     onClick: onShare,
     className: "h-10 px-4 rounded-lg bg-blue-500 text-white hover:bg-blue-400 disabled:opacity-70 text-sm font-semibold flex items-center gap-2 hdr-btn"
   }, sharePending ? /*#__PURE__*/React.createElement(LoaderIcon, {
@@ -4191,10 +4238,10 @@ function PreviewView({
   }, /*#__PURE__*/React.createElement("span", null, "Cross hires available on request \xB7 Consumables charged as used"), /*#__PURE__*/React.createElement("span", null, brandName || DEFAULT_BRAND)))), isPhone && /*#__PURE__*/React.createElement("div", {
     className: "fixed bottom-0 inset-x-0 bg-slate-900 z-30 safe-bottom"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "px-4 py-3"
-  }, shareFirst ? /*#__PURE__*/React.createElement("button", {
+    className: "px-4 py-3 flex gap-2"
+  }, kitListButton(true), shareFirst ? /*#__PURE__*/React.createElement("button", {
     onClick: onShare,
-    className: "w-full h-12 rounded-lg bg-blue-500 text-white font-semibold flex items-center justify-center gap-2"
+    className: "flex-1 min-w-0 h-12 rounded-lg bg-blue-500 text-white font-semibold flex items-center justify-center gap-2"
   }, sharePending ? /*#__PURE__*/React.createElement(LoaderIcon, {
     size: 18
   }) : /*#__PURE__*/React.createElement(ShareIcon, {
@@ -4202,7 +4249,7 @@ function PreviewView({
   }), sharePending ? "Preparing…" : "Share PDF") : /*#__PURE__*/React.createElement("button", {
     onClick: onDownload,
     disabled: downloading,
-    className: "w-full h-12 rounded-lg bg-blue-500 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-70"
+    className: "flex-1 min-w-0 h-12 rounded-lg bg-blue-500 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-70"
   }, downloading ? /*#__PURE__*/React.createElement(LoaderIcon, {
     size: 18
   }) : /*#__PURE__*/React.createElement(DownloadIcon, {
@@ -4944,12 +4991,17 @@ function QuoteGenerator() {
   const [pdfState, setPdfState] = useState("idle"); // idle | building | ready | failed
   const [pdfRetry, setPdfRetry] = useState(0);
   const [sharePending, setSharePending] = useState(false); // tapped before the file was ready
+  // The kit list is built straight after the quote PDF, into pdfReady.current.kitFile.
+  const [kitState, setKitState] = useState("idle"); // idle | building | ready | failed
+  const [kitPending, setKitPending] = useState(false);
   useEffect(() => {
     if (mode === "preview") return;
     pdfReady.current = null;
     previewBuilds.current = 0;
     setPdfState("idle");
     setSharePending(false);
+    setKitState("idle");
+    setKitPending(false);
   }, [mode]);
   useEffect(() => {
     if (mode !== "preview") return;
@@ -4960,27 +5012,46 @@ function QuoteGenerator() {
     if (prev && prev.number === number && prev.deps.every((d, i) => d === deps[i]) && Object.keys(quote).every(k => k === "quoteNumber" || quote[k] === prev.quote[k])) return;
     pdfReady.current = null;
     setPdfState("building");
+    setKitState("building");
     let cancelled = false;
     const timer = setTimeout(async () => {
+      const numbered = {
+        ...quote,
+        quoteNumber: number
+      };
+      let ready;
       try {
-        const file = await buildPdfFile({
-          ...quote,
-          quoteNumber: number
-        }, totals, brandName, liveCatalog, {
+        const file = await buildPdfFile(numbered, totals, brandName, liveCatalog, {
           showKitValue
         });
         if (cancelled) return;
-        pdfReady.current = {
+        ready = {
           file,
+          kitFile: null,
           number,
           quote,
           deps
         };
+        pdfReady.current = ready;
         setPdfState("ready");
       } catch (e) {
         if (cancelled) return;
         console.error(e);
         setPdfState("failed");
+        setKitState("failed");
+        return;
+      }
+      try {
+        const kitFile = await buildKitListFile(numbered, totals, brandName, liveCatalog, {
+          showKitValue
+        });
+        if (cancelled) return;
+        ready.kitFile = kitFile;
+        setKitState("ready");
+      } catch (e) {
+        if (cancelled) return;
+        console.error(e);
+        setKitState("failed");
       }
     }, previewBuilds.current++ === 0 ? 30 : 400);
     return () => {
@@ -4990,25 +5061,29 @@ function QuoteGenerator() {
   }, [mode, quote, brandName, liveCatalog, showKitValue, quoteNumberPrefix, pdfRetry]);
 
   /* Runs inside the tap, with nothing awaited before share(). Returns false if
-     there's no current file to send. */
-  const shareReadyFile = () => {
+     there's no current file to send. kind: "quote" | "kit". The kit list shares where
+     the quote PDF shares (home-screen app) and downloads elsewhere. */
+  const shareReadyFile = (kind = "quote") => {
     const ready = pdfReady.current;
     if (!ready) return false;
+    const file = kind === "kit" ? ready.kitFile : ready.file;
+    if (!file) return false;
     // The file carries the number that was next when it was built; if that's moved
     // on, it needs rebuilding.
     if (!quote.quoteNumber && peekQuoteNumber(quoteNumberPrefix) !== ready.number) {
       setPdfRetry(n => n + 1);
       return false;
     }
-    if (navigator.canShare && navigator.canShare({
-      files: [ready.file]
+    const share = kind === "kit" ? isStandalone() && canShareFiles : true;
+    if (share && navigator.canShare && navigator.canShare({
+      files: [file]
     })) {
       let sharing;
       try {
         // Title only — some apps deliver a `text` field as a second message.
         sharing = navigator.share({
-          files: [ready.file],
-          title: quote.jobName || "Quote"
+          files: [file],
+          title: kind === "kit" ? `${quote.jobName || "Quote"} kit list` : quote.jobName || "Quote"
         });
       } catch (e) {
         console.error(e);
@@ -5021,7 +5096,7 @@ function QuoteGenerator() {
         showToast("Share failed");
       });
     } else {
-      downloadFile(ready.file);
+      downloadFile(file);
       showToast("Downloaded");
     }
     // Now commit the number and freeze it on the quote.
@@ -5044,6 +5119,27 @@ function QuoteGenerator() {
     setSharePending(true);
     showToast("Preparing…");
   };
+  const handleKitList = () => {
+    if (shareReadyFile("kit")) return;
+    if (pdfState === "failed" || kitState === "failed") setPdfRetry(n => n + 1);
+    setKitPending(true);
+    showToast("Preparing kit list…");
+  };
+  useEffect(() => {
+    if (!kitPending) return;
+    if (kitState === "ready") {
+      setKitPending(false);
+      showToast("Kit list ready", {
+        action: {
+          label: isStandalone() && canShareFiles ? "Share now" : "Download",
+          onClick: () => shareReadyRef.current("kit")
+        }
+      });
+    } else if (kitState === "failed") {
+      setKitPending(false);
+      showToast("Kit list failed — try again");
+    }
+  }, [kitPending, kitState]);
   useEffect(() => {
     if (!sharePending) return;
     if (pdfState === "ready") {
@@ -5051,7 +5147,7 @@ function QuoteGenerator() {
       showToast("PDF ready", {
         action: {
           label: "Share now",
-          onClick: () => shareReadyRef.current()
+          onClick: () => shareReadyRef.current("quote")
         }
       });
     } else if (pdfState === "failed") {
@@ -5552,8 +5648,10 @@ function QuoteGenerator() {
       onBack: () => setMode("edit"),
       onDownload: handleDownloadPDF,
       onShare: handleSharePDF,
+      onKitList: handleKitList,
       downloading: downloading,
-      sharePending: sharePending
+      sharePending: sharePending,
+      kitPending: kitPending
     }), toastEl);
   }
   const overrideActive = quote.targetTotalOverride !== null && quote.targetTotalOverride !== undefined;
