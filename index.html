@@ -766,6 +766,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
        preview so it reads as a note, never as a line of the total. */
     .kit-value-box { margin-top: 24px; max-width: 24rem; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; }
     .value-chip { min-height: 28px; }
+    /* "Include gaffer" switch on the service row, and the greyed-out row when it's off. */
+    .mini-switch { position: relative; width: 44px; height: 26px; border-radius: 9999px; background: #cbd5e1; flex-shrink: 0; transition: background-color 0.15s; }
+    .mini-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.3); transition: transform 0.15s; }
+    .mini-switch::before { content: ""; position: absolute; top: -9px; bottom: -9px; left: 0; right: 0; }
+    .mini-switch[aria-checked="true"] { background: #3b82f6; }
+    .mini-switch[aria-checked="true"]::after { transform: translateX(18px); }
+    .row-off .row-dim { opacity: 0.45; }
     /* Phone layout — below Tailwind's sm breakpoint, the same query as useIsPhone().
        Everything is scoped here so the iPad (>= 640px) layout is untouched. */
     @media (max-width: 639.98px) {
@@ -1843,8 +1850,11 @@ const emptyQuote = (catalog, defaultsOn = true) => ({
   targetTotalOverride: null,
   deliveryPrice: 0,
   deliveryNote: "Delivery & Collect (London)",
-  gafferDays: 1,
-  gafferRate: 568,
+  // Gaffer is off by default: 0 days = not included (the row's "Include gaffer"
+  // switch is derived from gafferDays > 0, there is no separate flag). £585 is the
+  // APA recommended gaffer basic daily rate from 1 September 2026.
+  gafferDays: 0,
+  gafferRate: 585,
   vanDays: 1,
   vanRate: 110,
   consumablesEstimate: 0,
@@ -2525,20 +2535,52 @@ function ItemRow({
     size: 16
   }))));
 }
+/* "Include …" switch for a service row. The state is derived by the caller (on when
+   the row has days), never stored. */
+function IncludeSwitch({
+  on,
+  onToggle,
+  label
+}) {
+  return /*#__PURE__*/React.createElement("button", {
+    onClick: onToggle,
+    role: "switch",
+    "aria-checked": !!on,
+    "aria-label": label,
+    title: label,
+    className: "mini-switch"
+  });
+}
 function ServiceRow({
   name,
   price,
   days,
   onPrice,
-  onDays
+  onDays,
+  includeLabel,
+  onInclude
 }) {
   const line = Number(price) * Number(days);
+  // Rows with an include switch are "off" at 0 days: greyed, no stepper.
+  const off = !!onInclude && !(Number(days) > 0);
   return /*#__PURE__*/React.createElement("div", {
-    className: "px-4 py-3 grid grid-cols-12 gap-2 items-center"
+    className: `px-4 py-3 grid grid-cols-12 gap-2 items-center${off ? " row-off" : ""}`
+  }, onInclude ? /*#__PURE__*/React.createElement("div", {
+    className: "col-span-12 sm:col-span-5 flex items-center gap-3"
+  }, /*#__PURE__*/React.createElement(IncludeSwitch, {
+    on: !off,
+    onToggle: () => onInclude(off),
+    label: includeLabel
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "min-w-0"
   }, /*#__PURE__*/React.createElement("div", {
+    className: "text-sm font-medium row-dim"
+  }, name), /*#__PURE__*/React.createElement("div", {
+    className: "text-[11px] text-slate-400"
+  }, includeLabel))) : /*#__PURE__*/React.createElement("div", {
     className: "col-span-12 sm:col-span-5 text-sm font-medium"
   }, name), /*#__PURE__*/React.createElement("div", {
-    className: "col-span-4 sm:col-span-3 flex items-center gap-1"
+    className: "col-span-4 sm:col-span-3 flex items-center gap-1 row-dim"
   }, /*#__PURE__*/React.createElement("span", {
     className: "text-slate-400 text-xs"
   }, "\xA3"), /*#__PURE__*/React.createElement("input", {
@@ -2553,7 +2595,9 @@ function ServiceRow({
     style: {
       fontFamily: "'JetBrains Mono', monospace"
     }
-  })), /*#__PURE__*/React.createElement("div", {
+  })), off ? /*#__PURE__*/React.createElement("div", {
+    className: "col-span-4 sm:col-span-2 text-xs text-slate-400 text-center"
+  }, "Not included") : /*#__PURE__*/React.createElement("div", {
     className: "col-span-4 sm:col-span-2"
   }, /*#__PURE__*/React.createElement("div", {
     className: "flex items-center bg-slate-100 rounded-lg overflow-hidden"
@@ -2587,7 +2631,9 @@ function ServiceRow({
     style: {
       fontFamily: "'JetBrains Mono', monospace"
     }
-  }, money(line)));
+  }, off ? /*#__PURE__*/React.createElement("span", {
+    className: "text-slate-300"
+  }, "—") : money(line)));
 }
 
 /* ─────────── Phone layout ───────────
@@ -2835,21 +2881,32 @@ function PhoneServiceRow({
   price,
   days,
   onPrice,
-  onDays
+  onDays,
+  includeLabel,
+  onInclude
 }) {
   const ed = useInlineEditor();
   const line = Number(price) * Number(days);
   const idle = !(line > 0);
+  const off = !!onInclude && !(Number(days) > 0);
   return /*#__PURE__*/React.createElement("div", {
     className: "px-2 py-3"
   }, /*#__PURE__*/React.createElement("div", {
-    className: "flex items-start justify-between gap-3"
-  }, /*#__PURE__*/React.createElement("div", {
+    className: `flex justify-between gap-3 ${onInclude ? "items-center" : "items-start"}`
+  }, onInclude && /*#__PURE__*/React.createElement(IncludeSwitch, {
+    on: !off,
+    onToggle: () => onInclude(off),
+    label: includeLabel
+  }), /*#__PURE__*/React.createElement("div", {
     className: `flex-1 min-w-0 text-sm font-medium ${idle ? "text-slate-400" : ""}`
-  }, name), /*#__PURE__*/React.createElement("div", {
+  }, name, onInclude && /*#__PURE__*/React.createElement("div", {
+    className: "text-[11px] font-normal text-slate-400"
+  }, includeLabel)), /*#__PURE__*/React.createElement("div", {
     className: "text-right tabular-nums text-sm font-semibold shrink-0",
     style: monoStyle
-  }, money(line))), /*#__PURE__*/React.createElement("div", {
+  }, off ? /*#__PURE__*/React.createElement("span", {
+    className: "text-slate-300"
+  }, "—") : money(line))), /*#__PURE__*/React.createElement("div", {
     className: "mt-1 flex items-center justify-between gap-3"
   }, ed.editing ? /*#__PURE__*/React.createElement("label", _extends({
     className: "phone-meta flex items-center gap-1 min-w-0"
@@ -2881,7 +2938,9 @@ function PhoneServiceRow({
   }, money(price), "/day"), /*#__PURE__*/React.createElement(EditIcon, {
     size: 12,
     className: "text-slate-400 shrink-0"
-  })), /*#__PURE__*/React.createElement("div", {
+  })), off ? /*#__PURE__*/React.createElement("span", {
+    className: "text-xs text-slate-400 shrink-0"
+  }, "Not included") : /*#__PURE__*/React.createElement("div", {
     className: "flex items-center gap-2 shrink-0"
   }, /*#__PURE__*/React.createElement("span", {
     className: "text-xs text-slate-400"
@@ -3961,8 +4020,10 @@ function QuoteGenerator() {
       return {
         ...q,
         items: next,
-        gafferDays: d,
-        vanDays: d
+        // Only rows that are on the quote: a gaffer or van that's been taken off
+        // (0 days) stays off.
+        gafferDays: q.gafferDays > 0 ? d : 0,
+        vanDays: q.vanDays > 0 ? d : 0
       };
     });
     showToast(`Applied ${d} day${d !== 1 ? "s" : ""} to all`);
@@ -4896,6 +4957,11 @@ function QuoteGenerator() {
     }),
     onDays: v => update({
       gafferDays: v
+    }),
+    includeLabel: "Include gaffer",
+    // Derived, not stored: on = gafferDays > 0. Switching on takes the job's days.
+    onInclude: turnOn => update({
+      gafferDays: turnOn ? Math.max(1, Number(globalDays) || 1) : 0
     })
   }), /*#__PURE__*/React.createElement(isPhone ? PhoneServiceRow : ServiceRow, {
     name: "Van day rate",
@@ -5106,7 +5172,7 @@ function QuoteGenerator() {
     }, sec.label), /*#__PURE__*/React.createElement("span", {
       className: "text-slate-300"
     }, money(sub)));
-  }), /*#__PURE__*/React.createElement("div", {
+  }), totals.gaffer > 0 && /*#__PURE__*/React.createElement("div", {
     className: "flex justify-between gap-2"
   }, /*#__PURE__*/React.createElement("span", null, "Gaffer"), /*#__PURE__*/React.createElement("span", {
     className: "text-slate-300"
