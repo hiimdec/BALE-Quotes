@@ -790,6 +790,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     .toast-action { color: #fff; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
     /* Settings → Backup: "Last backup" line when there isn't a recent one. */
     .backup-warn { color: #b45309; }
+    /* "Picked only" toggle beside the kit search box. */
+    .picked-toggle { flex-shrink: 0; white-space: nowrap; font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 8px; background: #fff; color: #475569; border: 1px solid #cbd5e1; }
+    .picked-toggle.picked-on { background: #3b82f6; border-color: #3b82f6; color: #fff; }
     /* Phone layout — below Tailwind's sm breakpoint, the same query as useIsPhone().
        Everything is scoped here so the iPad (>= 640px) layout is untouched. */
     @media (max-width: 639.98px) {
@@ -3436,13 +3439,25 @@ const KitSection = React.memo(function KitSection({
   onItemChange,
   onItemDelete,
   onAddCustom,
-  registerRef
+  registerRef,
+  pickedOnly
 }) {
   const setRef = useCallback(el => registerRef(secKey, el), [secKey, registerRef]);
+  // "Picked only": rows with a qty, plus custom items. A row that was showing stays
+  // until the toggle goes off, so taking a qty to 0 (or clearing it to retype)
+  // doesn't make the row vanish under your thumb.
+  const keep = useRef(null);
+  if (!pickedOnly) keep.current = null;else {
+    if (!keep.current) keep.current = new Set();
+    entries.forEach(([id, it]) => {
+      if (Number(it.qty) > 0 || it.custom) keep.current.add(id);
+    });
+  }
   const searchActive = !!search;
+  const filtering = searchActive || !!pickedOnly;
   const term = search.toLowerCase();
-  const visible = searchActive ? entries.filter(([_, it]) => it.name.toLowerCase().includes(term)) : entries;
-  if (searchActive && visible.length === 0) return null;
+  const visible = entries.filter(([id, it]) => (!searchActive || it.name.toLowerCase().includes(term)) && (!pickedOnly || keep.current.has(id)));
+  if (filtering && visible.length === 0) return null;
   const isConsumable = !!sec.excludeFromDiscount;
   let picked = 0,
     sub = 0;
@@ -3450,19 +3465,19 @@ const KitSection = React.memo(function KitSection({
     if (Number(it.qty) > 0) picked++;
     sub += Number(it.price) * (isConsumable ? 1 : Number(it.days)) * Number(it.qty);
   });
-  const open = isOpen || searchActive;
+  const open = isOpen || filtering;
   const Row = isPhone ? PhoneItemRowM : ItemRowM;
   return /*#__PURE__*/React.createElement("section", {
     ref: setRef,
     "data-section": secKey,
     className: "bg-white rounded-2xl shadow-sm border border-slate-200/70 overflow-hidden scroll-mt-32"
   }, /*#__PURE__*/React.createElement("button", {
-    onClick: () => !searchActive && onToggle(secKey),
-    disabled: searchActive,
+    onClick: () => !filtering && onToggle(secKey),
+    disabled: filtering,
     className: "w-full flex items-center justify-between px-5 py-4 hover:bg-slate-50 transition text-left disabled:cursor-default disabled:hover:bg-transparent phead"
   }, /*#__PURE__*/React.createElement("div", {
     className: "flex items-center gap-3"
-  }, !searchActive && (open ? /*#__PURE__*/React.createElement(ChevDownIcon, {
+  }, !filtering && (open ? /*#__PURE__*/React.createElement(ChevDownIcon, {
     size: 20,
     className: "text-slate-400"
   }) : /*#__PURE__*/React.createElement(ChevRightIcon, {
@@ -4317,6 +4332,8 @@ function QuoteGenerator() {
   // ~120ms later and is what the sections filter on, so typing stays instant.
   const [itemSearch, setItemSearch] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  // "Picked only" filter on the editor. Memory only: every launch starts with it off.
+  const [pickedOnly, setPickedOnly] = useState(false);
   useEffect(() => {
     const next = itemSearch.trim();
     if (!next) {
@@ -4922,33 +4939,84 @@ function QuoteGenerator() {
       showToast("Duplicate failed");
     }
   };
-  const deleteSaved = async (id, name) => {
-    setConfirm({
-      title: `Delete "${name}"?`,
-      body: "This saved quote will be removed from this device. Can't be undone.",
-      confirmLabel: "Delete",
-      danger: true,
-      onConfirm: async () => {
-        try {
-          await storage.delete(SAVED_PREFIX + id);
-          const next = savedList.filter(s => s.id !== id);
-          await storage.set(SAVED_INDEX_KEY, JSON.stringify(next));
-          setSavedList(next);
-          // Deleting the quote that's open leaves the draft unlinked.
-          setQuote(q => q.savedId === id ? {
-            ...q,
-            savedId: null
-          } : q);
-          const nextRecent = recentIds.filter(x => x !== id);
-          setRecentIds(nextRecent);
-          try {
-            await storage.set(RECENT_KEY, JSON.stringify(nextRecent));
-          } catch (e) {}
-        } catch (e) {}
-        setConfirm(null);
+  /* Delete with Undo. The quote leaves the list at once, but nothing in storage
+     changes until the Undo toast has gone (~6s), the next delete, or the app is
+     closed — so Undo just puts the entry back where it was. */
+  const UNDO_MS = 6000;
+  const pendingDelete = useRef(null); // { id, entry, index, timer }
+  const commitDelete = () => {
+    const p = pendingDelete.current;
+    if (!p) return;
+    pendingDelete.current = null;
+    clearTimeout(p.timer);
+    try {
+      localStorage.removeItem(SAVED_PREFIX + p.id);
+      // From storage, not state: a save or restore in the meantime may have rewritten the index.
+      const stored = JSON.parse(localStorage.getItem(SAVED_INDEX_KEY) || "[]");
+      localStorage.setItem(SAVED_INDEX_KEY, JSON.stringify(stored.filter(s => s.id !== p.id)));
+      const recent = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+      localStorage.setItem(RECENT_KEY, JSON.stringify(recent.filter(x => x !== p.id)));
+    } catch (e) {}
+    setSavedList(list => list.filter(s => s.id !== p.id));
+    setRecentIds(list => list.filter(x => x !== p.id));
+    // Deleting the quote that's open leaves the draft unlinked.
+    setQuote(q => q.savedId === p.id ? {
+      ...q,
+      savedId: null
+    } : q);
+  };
+  const commitDeleteRef = useRef(commitDelete);
+  commitDeleteRef.current = commitDelete;
+  const undoDelete = () => {
+    const p = pendingDelete.current;
+    if (!p) return;
+    pendingDelete.current = null;
+    clearTimeout(p.timer);
+    setSavedList(list => {
+      if (list.some(s => s.id === p.id)) return list;
+      const next = [...list];
+      next.splice(Math.min(p.index, next.length), 0, p.entry);
+      try {
+        localStorage.setItem(SAVED_INDEX_KEY, JSON.stringify(next));
+      } catch (e) {}
+      return next;
+    });
+    showToast(`Restored "${p.entry.name}"`);
+  };
+  const deleteSaved = (id, name) => {
+    commitDelete(); // only one pending delete at a time
+    const index = savedList.findIndex(s => s.id === id);
+    if (index < 0) return;
+    const entry = savedList[index];
+    pendingDelete.current = {
+      id,
+      entry,
+      index,
+      timer: setTimeout(() => commitDeleteRef.current(), UNDO_MS)
+    };
+    setSavedList(list => list.filter(s => s.id !== id));
+    if (listShare && listShare.id === id) setListShare(null);
+    showToast(`Deleted "${name}"`, {
+      duration: UNDO_MS,
+      action: {
+        label: "Undo",
+        onClick: undoDelete
       }
     });
   };
+  // Closing the app (or switching away) finishes a pending delete.
+  useEffect(() => {
+    const finish = () => commitDeleteRef.current();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") finish();
+    };
+    window.addEventListener("pagehide", finish);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", finish);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
 
   /* New quote — confirm if there's content */
   const newQuote = () => confirmDiscard("Starting a new quote clears the one on screen, and its unsaved changes will be lost. Saved quotes are not affected.", "Discard and start new", () => {
@@ -5424,8 +5492,8 @@ function QuoteGenerator() {
   // the section observer re-attaches when this changes.
   const visibleSectionKeys = useMemo(() => {
     const term = searchTerm.toLowerCase();
-    return Object.keys(liveCatalog).filter(k => !term || (sectionEntries[k] || NO_ENTRIES).some(([_, it]) => it.name.toLowerCase().includes(term))).join(",");
-  }, [liveCatalog, searchTerm, searchTerm ? sectionEntries : null]);
+    return Object.keys(liveCatalog).filter(k => !(term || pickedOnly) || (sectionEntries[k] || NO_ENTRIES).some(([_, it]) => (!term || it.name.toLowerCase().includes(term)) && (!pickedOnly || Number(it.qty) > 0 || it.custom))).join(",");
+  }, [liveCatalog, searchTerm, pickedOnly, searchTerm || pickedOnly ? sectionEntries : null]);
 
   /* Phone: the top header row (bulb, Open, Save, gear) slides away on scroll-down and
      back on scroll-up; the chip strip stays pinned. The header moves by transform, so
@@ -5569,7 +5637,7 @@ function QuoteGenerator() {
   }, []);
   const scrollToSection = secKey => {
     const el = sectionRefs.current[secKey];
-    if (!el) return;
+    if (!el || !el.isConnected) return; // hidden by search or "Picked only"
     // Make sure it's open
     if (!openSections[secKey]) setOpenSections(o => ({
       ...o,
@@ -5611,7 +5679,32 @@ function QuoteGenerator() {
     }, 80);
   };
 
-  /* Saved list filtered + tab */
+  /* Each saved quote's number, job, production company and dates, read from the
+     stored quotes while the Open dialog is up (the index only has name, saved
+     time and total, and a number can be added later by sharing from the list). */
+  const savedMeta = useMemo(() => {
+    const meta = new Map();
+    if (!showLoadDialog) return meta;
+    savedList.forEach(s => {
+      try {
+        const q = JSON.parse(localStorage.getItem(SAVED_PREFIX + s.id) || "null");
+        if (q) meta.set(s.id, {
+          number: q.quoteNumber || "",
+          job: q.jobName || "",
+          company: q.productionCompany || "",
+          when: q.dateStart ? shootRangeShort(q.dateStart, q.dateEnd) + " " + localDate(q.dateStart).getFullYear() : q.jobDate ? localDate(q.jobDate).toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "short",
+            year: "numeric"
+          }) : ""
+        });
+      } catch (e) {}
+    });
+    return meta;
+  }, [showLoadDialog, savedList, listShare]);
+
+  /* Saved list filtered + tab. Search matches the saved name, job, production
+     company or quote number. Newest first, as stored. */
   const filteredSavedList = useMemo(() => {
     const q = savedSearch.trim().toLowerCase();
     let list = savedList;
@@ -5619,9 +5712,12 @@ function QuoteGenerator() {
       const lookup = new Map(savedList.map(s => [s.id, s]));
       list = recentIds.map(id => lookup.get(id)).filter(Boolean);
     }
-    if (q) list = list.filter(s => s.name.toLowerCase().includes(q));
+    if (q) list = list.filter(s => {
+      const m = savedMeta.get(s.id) || {};
+      return [s.name, m.job, m.company, m.number].some(v => (v || "").toLowerCase().includes(q));
+    });
     return list;
-  }, [savedList, recentIds, savedSearch, savedTab]);
+  }, [savedList, recentIds, savedSearch, savedTab, savedMeta]);
 
   /* Recent quotes for the in-app strip */
   const recentEntries = useMemo(() => {
@@ -5938,11 +6034,18 @@ function QuoteGenerator() {
   }, /*#__PURE__*/React.createElement(XIcon, {
     size: 14,
     className: "text-slate-400"
-  }))), searchActive && /*#__PURE__*/React.createElement("div", {
+  })), /*#__PURE__*/React.createElement("button", {
+    onClick: () => setPickedOnly(v => !v),
+    role: "switch",
+    "aria-checked": pickedOnly,
+    className: `picked-toggle${pickedOnly ? " picked-on" : ""}`
+  }, "Picked only")), searchActive && /*#__PURE__*/React.createElement("div", {
     className: "text-xs text-slate-500 mt-2 px-1"
   }, "Showing items matching \"", /*#__PURE__*/React.createElement("span", {
     className: "font-medium text-slate-700"
-  }, searchTerm), "\". Sections without matches are hidden."))), Object.entries(liveCatalog).map(([secKey, sec]) => /*#__PURE__*/React.createElement(KitSection, {
+  }, searchTerm), "\"", pickedOnly ? " on the quote" : "", ". Sections without matches are hidden."), pickedOnly && !searchActive && /*#__PURE__*/React.createElement("div", {
+    className: "text-xs text-slate-500 mt-2 px-1"
+  }, visibleSectionKeys ? "Showing only what's on the quote." : "Nothing on the quote yet — turn off Picked only to add kit."))), Object.entries(liveCatalog).map(([secKey, sec]) => /*#__PURE__*/React.createElement(KitSection, {
     key: secKey,
     secKey: secKey,
     sec: sec,
@@ -5954,7 +6057,8 @@ function QuoteGenerator() {
     onItemChange: updateItem,
     onItemDelete: deleteItem,
     onAddCustom: addCustomItem,
-    registerRef: registerSectionRef
+    registerRef: registerSectionRef,
+    pickedOnly: pickedOnly
   })), /*#__PURE__*/React.createElement("section", {
     className: "bg-white rounded-2xl shadow-sm border border-slate-200/70 overflow-hidden"
   }, /*#__PURE__*/React.createElement("div", {
@@ -6272,7 +6376,7 @@ function QuoteGenerator() {
   }), /*#__PURE__*/React.createElement("input", {
     value: savedSearch,
     onChange: e => setSavedSearch(e.target.value),
-    placeholder: "Search saved quotes\u2026",
+    placeholder: "Search name, job, company or number…",
     className: "flex-1 bg-transparent text-sm focus:outline-none"
   }), savedSearch && /*#__PURE__*/React.createElement("button", {
     onClick: () => setSavedSearch(""),
@@ -6294,11 +6398,16 @@ function QuoteGenerator() {
   }, /*#__PURE__*/React.createElement("div", {
     className: "font-semibold truncate"
   }, s.name), /*#__PURE__*/React.createElement("div", {
-    className: "text-xs text-slate-500 tabular-nums"
-  }, new Date(s.date).toLocaleString("en-GB", {
-    dateStyle: "medium",
-    timeStyle: "short"
-  }), " · ", money(s.total))), listShare && listShare.id === s.id && listShare.status === "ready" ? /*#__PURE__*/React.createElement("button", {
+    className: "text-xs text-slate-500 tabular-nums saved-meta"
+  }, (() => {
+    const m = savedMeta.get(s.id) || {};
+    return [m.number, m.when, money(s.total)].filter(Boolean).join(" \xB7 ");
+  })()), (() => {
+    const m = savedMeta.get(s.id);
+    return m && m.company ? /*#__PURE__*/React.createElement("div", {
+      className: "text-xs text-slate-400 truncate"
+    }, m.company) : null;
+  })()), listShare && listShare.id === s.id && listShare.status === "ready" ? /*#__PURE__*/React.createElement("button", {
     onClick: sendListShare,
     "aria-label": `${canShareFiles ? "Share" : "Download"} PDF of ${s.name}`,
     className: "h-9 px-3 rounded-lg bg-blue-500 text-white text-sm font-semibold flex items-center gap-1.5 shrink-0"
